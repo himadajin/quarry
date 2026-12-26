@@ -2,3 +2,5 @@ local/
 local-*/
 tmp/
 tmp-*/
+
+.DS_Store
