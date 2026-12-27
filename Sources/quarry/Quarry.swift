@@ -1,0 +1,79 @@
+import Foundation
+import QuarryKit
+import QuarryMetal
+
+@main
+enum Quarry {
+  static let usage = """
+    Usage:
+      quarry view FILE.qr
+      quarry check FILE.qr
+      quarry render FILE.qr --output FILE.png [--width N] [--height N]
+    """
+
+  @MainActor static func main() {
+    do {
+      try run(Array(CommandLine.arguments.dropFirst()))
+    } catch {
+      FileHandle.standardError.write(Data("\(error)\n".utf8))
+      exit(1)
+    }
+  }
+
+  @MainActor static func run(_ args: [String]) throws {
+    if args.isEmpty && Bundle.main.bundleURL.pathExtension == "app" {
+      try Viewer.run(file: nil)
+      return
+    }
+    if args == ["--help"] || args == ["-h"] {
+      print(usage)
+      return
+    }
+    guard args.count >= 2 else { throw Diagnostic(usage) }
+    let file = URL(fileURLWithPath: args[1]).standardizedFileURL
+    func read() throws -> Data {
+      do { return try Data(contentsOf: file) } catch {
+        throw Diagnostic(error.localizedDescription)
+      }
+    }
+    do {
+      switch args[0] {
+      case "view" where args.count == 2:
+        try Viewer.run(file: file)
+      case "check" where args.count == 2:
+        try Model.check(read())
+        print("\(file.path): OK")
+      case "render":
+        var output: URL?
+        var width = 1024
+        var height = 768
+        var options = args.dropFirst(2).makeIterator()
+        while let flag = options.next() {
+          guard let value = options.next() else { throw Diagnostic(usage) }
+          switch flag {
+          case "--output": output = URL(fileURLWithPath: value).standardizedFileURL
+          case "--width": width = Int(value) ?? 0
+          case "--height": height = Int(value) ?? 0
+          default: throw Diagnostic(usage)
+          }
+        }
+        guard let output, output.pathExtension.lowercased() == "png", output != file,
+          output.resolvingSymlinksInPath() != file.resolvingSymlinksInPath()
+        else {
+          throw Diagnostic("Specify a separate PNG file with --output")
+        }
+        let model = try Model(read())
+        let renderer = try Renderer()
+        let mesh = try DrawMesh(model: model, device: renderer.device)
+        var camera = Camera()
+        camera.frame(mesh.bounds, aspect: Float(width) / Float(max(height, 1)), padding: 1.08)
+        let image = try renderer.capture(mesh, camera: camera, width: width, height: height)
+        try Renderer.savePNG(image, to: output)
+        print("\(output.path)  \(width)×\(height)  \(model.triangleCount) triangles")
+      default: throw Diagnostic(usage)
+      }
+    } catch let diagnostic as Diagnostic {
+      throw Diagnostic("\(file.path):\(diagnostic)")
+    }
+  }
+}

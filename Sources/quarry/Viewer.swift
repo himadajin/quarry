@@ -1,0 +1,226 @@
+import AppKit
+import QuarryKit
+import QuarryMetal
+import UniformTypeIdentifiers
+
+@MainActor final class Viewer: NSObject, NSApplicationDelegate {
+  private let initialFile: URL?
+  private let viewport: Viewport
+  private let window: NSWindow
+  private let status = NSTextField(labelWithString: "Loading…")
+  private let detail = NSTextField(labelWithString: "")
+  private let diagnostic = NSTextField(wrappingLabelWithString: "")
+  private let projection = NSSegmentedControl(
+    labels: ["Perspective", "Ortho"],
+    trackingMode: .selectOne, target: nil, action: nil)
+  private let grid = NSButton()
+  private let openButton = NSButton()
+  private var source: LiveSource?
+  private var displayedRevision: Int?
+
+  static func run(file: URL?) throws {
+    let app = NSApplication.shared
+    app.setActivationPolicy(.regular)
+    app.appearance = NSAppearance(named: .darkAqua)
+    let viewer = try Viewer(file: file)
+    app.delegate = viewer
+    withExtendedLifetime(viewer) { app.run() }
+  }
+
+  init(file: URL?) throws {
+    self.initialFile = file
+    viewport = try Viewport(renderer: Renderer())
+    window = NSWindow(
+      contentRect: NSRect(x: 0, y: 0, width: 1000, height: 760),
+      styleMask: [.titled, .closable, .miniaturizable, .resizable],
+      backing: .buffered, defer: false)
+    super.init()
+    window.isReleasedWhenClosed = false
+    window.contentMinSize = NSSize(width: 670, height: 420)
+    window.backgroundColor = NSColor(srgbRed: 0.085, green: 0.098, blue: 0.125, alpha: 1)
+    layout()
+    viewport.onSettingsChanged = { [weak self] ortho, showGrid in
+      self?.projection.selectedSegment = ortho ? 1 : 0
+      self?.grid.state = showGrid ? .on : .off
+    }
+    viewport.onError = { [weak self] message in self?.showError(message) }
+  }
+
+  func applicationDidFinishLaunching(_ notification: Notification) {
+    let bar = NSMenu()
+    let appItem = bar.addItem(withTitle: "Quarry", action: nil, keyEquivalent: "")
+    let menu = NSMenu()
+    menu.addItem(
+      withTitle: "Close Window", action: #selector(NSWindow.performClose(_:)), keyEquivalent: "w")
+    menu.addItem(
+      withTitle: "Quit Quarry", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
+    appItem.submenu = menu
+    let files = NSMenu(title: "File")
+    files.addItem(withTitle: "Open Model…", action: #selector(chooseFile), keyEquivalent: "o")
+      .target = self
+    bar.addItem(withTitle: "File", action: nil, keyEquivalent: "").submenu = files
+    NSApp.mainMenu = bar
+    NSApp.activate(ignoringOtherApps: true)
+    window.title = "Quarry"
+    window.center()
+    window.makeKeyAndOrderFront(nil)
+    if let initialFile {
+      open(initialFile)
+    } else {
+      status.stringValue = "No model open"
+      viewport.isHidden = true
+      window.makeFirstResponder(openButton)
+    }
+  }
+
+  @objc private func chooseFile() {
+    guard window.attachedSheet == nil else { return }
+    let panel = NSOpenPanel()
+    panel.title = "Open Quarry Model"
+    panel.allowedContentTypes = [UTType(filenameExtension: "qr") ?? .plainText]
+    panel.beginSheetModal(for: window) { [weak self] response in
+      if response == .OK, let file = panel.url { self?.open(file) }
+    }
+  }
+
+  private func open(_ file: URL) {
+    source?.stop()
+    displayedRevision = nil
+    status.stringValue = "Loading…"
+    status.textColor = .labelColor
+    detail.stringValue = ""
+    diagnostic.isHidden = true
+    openButton.isHidden = true
+    viewport.resetDocument()
+    window.title = "Quarry — " + file.lastPathComponent
+    window.representedURL = file
+    source = LiveSource(file: file) { [weak self] update in
+      self?.publish(update, file: file)
+    }
+    source?.start()
+  }
+
+  func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { true }
+  func applicationWillTerminate(_ notification: Notification) { source?.stop() }
+
+  private func publish(_ update: Update, file: URL) {
+    do {
+      let model = try update.result.get()
+      try viewport.display(model)
+      if displayedRevision == nil {
+        viewport.isHidden = false
+        window.makeFirstResponder(viewport)
+      }
+      displayedRevision = update.revision
+      status.stringValue = "●  Live   r\(update.revision)"
+      status.textColor = NSColor.systemMint
+      let time = String(format: "%.2f ms", update.milliseconds)
+      detail.stringValue = "\(model.triangleCount.formatted()) triangles    ·    \(time)"
+      detail.toolTip = "CPU time for compilation and geometry evaluation"
+      diagnostic.isHidden = true
+      let side = model.bounds.size * 1000
+      log(
+        "r\(update.revision)  \(model.triangleCount) triangles  \(side.x) × \(side.y) × \(side.z) mm  \(time)"
+      )
+    } catch {
+      let text = (error as? Diagnostic)?.description ?? error.localizedDescription
+      let previous = displayedRevision.map { "Showing r\($0)" } ?? "No model yet"
+      status.stringValue = "●  \(previous)"
+      status.textColor = .systemOrange
+      showError("r\(update.revision)   \(file.lastPathComponent):\(text)")
+    }
+  }
+
+  private func showError(_ text: String) {
+    diagnostic.stringValue = text
+    diagnostic.toolTip = text
+    diagnostic.isHidden = false
+    log(text)
+  }
+
+  private func log(_ message: String) {
+    FileHandle.standardError.write(Data("[Quarry] \(message)\n".utf8))
+  }
+
+  @objc private func toggleProjection() {
+    viewport.setProjection(orthographic: projection.selectedSegment == 1)
+    window.makeFirstResponder(viewport)
+  }
+  @objc private func toggleGrid() {
+    viewport.performAction("g")
+    window.makeFirstResponder(viewport)
+  }
+  @objc private func fit() {
+    viewport.fit()
+    window.makeFirstResponder(viewport)
+  }
+
+  private func layout() {
+    let root = NSView()
+    window.contentView = root
+    openButton.title = "Open Quarry Model…   ⌘O"
+    openButton.bezelStyle = .rounded
+    openButton.controlSize = .large
+    openButton.target = self
+    openButton.action = #selector(chooseFile)
+    let fitButton = NSButton()
+    for (button, icon, label, action) in [
+      (grid, "grid", "Grid (G)", #selector(toggleGrid)),
+      (fitButton, "viewfinder", "Frame model (F)", #selector(fit)),
+    ] {
+      button.image = NSImage(systemSymbolName: icon, accessibilityDescription: label)
+      button.toolTip = label
+      button.target = self
+      button.action = action
+      button.bezelStyle = .accessoryBarAction
+      button.imagePosition = .imageOnly
+      button.widthAnchor.constraint(equalToConstant: 34).isActive = true
+    }
+    grid.setButtonType(.pushOnPushOff)
+    grid.state = .on
+    projection.selectedSegment = 0
+    projection.target = self
+    projection.action = #selector(toggleProjection)
+    projection.toolTip = "Toggle projection (P)   Front (1)   Right (3)   Top (7)"
+    let tools = NSStackView(views: [projection, grid, fitButton])
+    tools.spacing = 6
+
+    let hint = NSTextField(
+      labelWithString: "Drag to orbit     ⇧ Drag to pan     Scroll to zoom     F Frame     R Reset")
+    hint.font = .systemFont(ofSize: 11, weight: .medium)
+    hint.textColor = .secondaryLabelColor
+    status.font = .systemFont(ofSize: 12, weight: .semibold)
+    detail.font = .monospacedDigitSystemFont(ofSize: 11, weight: .regular)
+    detail.textColor = .secondaryLabelColor
+    diagnostic.font = .monospacedSystemFont(ofSize: 12, weight: .medium)
+    diagnostic.textColor = .systemOrange
+    diagnostic.maximumNumberOfLines = 3
+    diagnostic.isSelectable = true
+    diagnostic.isHidden = true
+    diagnostic.drawsBackground = true
+    diagnostic.backgroundColor = window.backgroundColor
+    for view in [viewport, tools, status, detail, hint, diagnostic, openButton] as [NSView] {
+      view.translatesAutoresizingMaskIntoConstraints = false
+      root.addSubview(view)
+    }
+    NSLayoutConstraint.activate([
+      openButton.centerXAnchor.constraint(equalTo: root.centerXAnchor),
+      openButton.centerYAnchor.constraint(equalTo: root.centerYAnchor),
+      viewport.leadingAnchor.constraint(equalTo: root.leadingAnchor),
+      viewport.trailingAnchor.constraint(equalTo: root.trailingAnchor),
+      viewport.topAnchor.constraint(equalTo: root.topAnchor, constant: 44),
+      viewport.bottomAnchor.constraint(equalTo: root.bottomAnchor, constant: -30),
+      status.leadingAnchor.constraint(equalTo: root.leadingAnchor, constant: 16),
+      status.centerYAnchor.constraint(equalTo: root.topAnchor, constant: 22),
+      detail.leadingAnchor.constraint(equalTo: status.trailingAnchor, constant: 16),
+      detail.centerYAnchor.constraint(equalTo: status.centerYAnchor),
+      tools.trailingAnchor.constraint(equalTo: root.trailingAnchor, constant: -12),
+      tools.centerYAnchor.constraint(equalTo: status.centerYAnchor),
+      hint.centerXAnchor.constraint(equalTo: root.centerXAnchor),
+      hint.centerYAnchor.constraint(equalTo: root.bottomAnchor, constant: -15),
+      diagnostic.leadingAnchor.constraint(equalTo: root.leadingAnchor, constant: 16),
+      diagnostic.trailingAnchor.constraint(equalTo: root.trailingAnchor, constant: -16),
+      diagnostic.bottomAnchor.constraint(equalTo: viewport.bottomAnchor, constant: -12),
+    ])
+  }
+}

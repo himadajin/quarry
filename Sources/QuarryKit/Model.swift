@@ -1,0 +1,74 @@
+import CQuarry
+import Foundation
+
+public struct Diagnostic: Error, CustomStringConvertible, Sendable, Equatable {
+  public let description: String
+
+  public init(_ message: String) { self.description = message }
+}
+
+public struct Bounds: Equatable, Sendable {
+  public let minimum: SIMD3<Float>
+  public let maximum: SIMD3<Float>
+  public var center: SIMD3<Float> { (minimum + maximum) / 2 }
+  public var size: SIMD3<Float> { maximum - minimum }
+
+  public init(minimum: SIMD3<Float>, maximum: SIMD3<Float>) {
+    self.minimum = minimum
+    self.maximum = maximum
+  }
+}
+
+// The handle owns immutable Rust storage. The only mutation is its destruction
+// after the last reader, including any in-progress withBuffers call, has left.
+public final class Model: @unchecked Sendable {
+  private let handle: OpaquePointer
+  private let mesh: QrMesh
+  public let bounds: Bounds
+  public var vertexCount: Int { mesh.vertex_count }
+  public var triangleCount: Int { mesh.index_count / 3 }
+
+  public static func check(_ data: Data) throws {
+    let handle = try compile(data, evaluate: false)
+    qr_free(handle)
+  }
+
+  public init(_ data: Data) throws {
+    handle = try Self.compile(data, evaluate: true)
+    mesh = qr_mesh(handle)
+    let a = mesh.minimum
+    let b = mesh.maximum
+    bounds = Bounds(minimum: SIMD3(a.0, a.1, a.2), maximum: SIMD3(b.0, b.1, b.2))
+  }
+
+  private static func compile(_ data: Data, evaluate: Bool) throws -> OpaquePointer {
+    let result = data.withUnsafeBytes { bytes in
+      qr_compile(bytes.bindMemory(to: UInt8.self).baseAddress, bytes.count, evaluate)
+    }
+    guard let result else { throw Diagnostic("Could not allocate a compiler result") }
+    if let error = qr_error(result) {
+      let diagnostic = Diagnostic(String(cString: error))
+      qr_free(result)
+      throw diagnostic
+    }
+    return result
+  }
+
+  /// Packed Float32 position, normal and RGB triples, followed by a separate
+  /// UInt32 index stream. Both pointers are valid only inside this closure.
+  public func withBuffers<T>(
+    _ body: (UnsafeRawBufferPointer, UnsafeRawBufferPointer) throws -> T
+  ) rethrows -> T {
+    try withExtendedLifetime(self) {
+      try body(
+        UnsafeRawBufferPointer(
+          start: mesh.vertices,
+          count: mesh.vertex_count * MemoryLayout<QrVertex>.stride),
+        UnsafeRawBufferPointer(
+          start: mesh.indices,
+          count: mesh.index_count * MemoryLayout<UInt32>.stride))
+    }
+  }
+
+  deinit { qr_free(handle) }
+}

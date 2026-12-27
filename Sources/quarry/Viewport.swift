@@ -1,0 +1,125 @@
+import AppKit
+import MetalKit
+import QuarryKit
+import QuarryMetal
+
+@MainActor final class Viewport: MTKView, MTKViewDelegate {
+  private let renderer: Renderer
+  private var mesh: DrawMesh?
+  private var camera = Camera()
+  private var showGrid = true
+  var onSettingsChanged: ((Bool, Bool) -> Void)?
+  var onError: ((String) -> Void)?
+
+  init(renderer: Renderer) {
+    self.renderer = renderer
+    super.init(frame: .zero, device: renderer.device)
+    colorPixelFormat = renderer.format
+    depthStencilPixelFormat = renderer.depthFormat
+    sampleCount = renderer.samples
+    clearColor = MTLClearColorMake(0.017, 0.019, 0.025, 1)
+    isPaused = true
+    enableSetNeedsDisplay = true
+    delegate = self
+  }
+
+  required init(coder: NSCoder) { fatalError("Use init(renderer:)") }
+
+  override var acceptsFirstResponder: Bool { true }
+
+  func resetDocument() {
+    isHidden = true
+    mesh = nil
+    camera = Camera()
+    onSettingsChanged?(camera.orthographic, showGrid)
+  }
+
+  func display(_ model: Model) throws {
+    let isFirstModel = mesh == nil
+    mesh = try DrawMesh(model: model, device: renderer.device)
+    if isFirstModel {
+      // Leave enough space for a size change without moving the camera.
+      fit(padding: Camera.openingPadding)
+    }
+    needsDisplay = true
+  }
+
+  func mtkView(_ view: MTKView, drawableSizeWillChange size: CGSize) {
+    needsDisplay = true
+  }
+
+  func draw(in view: MTKView) {
+    guard let pass = currentRenderPassDescriptor, let drawable = currentDrawable else { return }
+    do {
+      guard let mesh else { return }
+      let commands = try renderer.encode(mesh, camera: camera, showGrid: showGrid, pass: pass)
+      commands.present(drawable)
+      commands.commit()
+    } catch {
+      onError?((error as? Diagnostic)?.description ?? error.localizedDescription)
+    }
+  }
+
+  func fit(padding: Float = 1.16) {
+    guard let mesh else { return }
+    let aspect = Float(max(bounds.width, 1) / max(bounds.height, 1))
+    camera.frame(mesh.bounds, aspect: aspect, padding: padding)
+    needsDisplay = true
+  }
+
+  func setProjection(orthographic: Bool) {
+    if camera.orthographic != orthographic { performAction("p") }
+  }
+
+  func performAction(_ key: String) {
+    switch key {
+    case "f": fit()
+    case "r":
+      camera = Camera()
+      fit(padding: Camera.openingPadding)
+    case "g": showGrid.toggle()
+    case "p": camera.orthographic.toggle()
+    case "1", "3", "7":
+      camera.orthographic = true
+      camera.yaw = key == "3" ? .pi / 2 : 0
+      camera.pitch = key == "7" ? .pi / 2 : 0
+    default: return
+    }
+    onSettingsChanged?(camera.orthographic, showGrid)
+    needsDisplay = true
+  }
+
+  override func keyDown(with event: NSEvent) {
+    guard let key = event.charactersIgnoringModifiers?.lowercased(),
+      ["f", "r", "g", "p", "1", "3", "7"].contains(key)
+    else {
+      super.keyDown(with: event)
+      return
+    }
+    performAction(key)
+  }
+
+  override func mouseDown(with event: NSEvent) { window?.makeFirstResponder(self) }
+  override func rightMouseDown(with event: NSEvent) { window?.makeFirstResponder(self) }
+  override func mouseDragged(with event: NSEvent) {
+    if event.modifierFlags.contains(.shift) {
+      pan(event)
+      return
+    }
+    camera.orbit(dx: Float(event.deltaX), dy: -Float(event.deltaY))
+    needsDisplay = true
+  }
+  override func rightMouseDragged(with event: NSEvent) { pan(event) }
+  private func pan(_ event: NSEvent) {
+    camera.pan(dx: Float(event.deltaX), dy: -Float(event.deltaY), height: Float(bounds.height))
+    needsDisplay = true
+  }
+  override func scrollWheel(with event: NSEvent) {
+    camera.scroll(Float(event.scrollingDeltaY), precise: event.hasPreciseScrollingDeltas)
+    needsDisplay = true
+  }
+  override func magnify(with event: NSEvent) {
+    camera.zoom(Float(event.magnification))
+    needsDisplay = true
+  }
+}

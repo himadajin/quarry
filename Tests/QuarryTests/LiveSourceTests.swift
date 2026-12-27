@@ -1,0 +1,95 @@
+import Foundation
+import QuarryKit
+import XCTest
+
+@MainActor final class LiveSourceTests: XCTestCase {
+  private var updates: [Update] = []
+
+  private func waitFor(_ count: Int) async throws {
+    let end = ContinuousClock.now + .seconds(4)
+    while updates.count < count, ContinuousClock.now < end {
+      try await Task.sleep(for: .milliseconds(10))
+    }
+    guard updates.count == count else {
+      throw Diagnostic("expected \(count) updates, received \(updates.count)")
+    }
+  }
+
+  private func source(_ size: Int) -> Data {
+    Data("fn main() -> Mesh { cube(mm(\(size))) }".utf8)
+  }
+
+  func testOverwriteReplaceErrorDeleteAndRecover() async throws {
+    let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: false)
+    defer { try? FileManager.default.removeItem(at: dir) }
+    let file = dir.appendingPathComponent("test.qr")
+    try source(100).write(to: file)
+    let watcher = LiveSource(file: file) { self.updates.append($0) }
+    watcher.start()
+    defer { watcher.stop() }
+    try await waitFor(1)
+    try source(200).write(to: file)
+    try await waitFor(2)
+    try Data("fn main() -> Mesh { 0 }".utf8).write(to: file, options: .atomic)
+    try await waitFor(3)
+    XCTAssertThrowsError(try updates[2].result.get())
+    try source(300).write(to: file, options: .atomic)
+    try await waitFor(4)
+    try FileManager.default.removeItem(at: file)
+    try await waitFor(5)
+    XCTAssertThrowsError(try updates[4].result.get())
+    try source(400).write(to: file)
+    try await waitFor(6)
+    XCTAssertEqual(updates.map(\.revision), [1, 2, 3, 4, 5, 6])
+    for (i, side) in [(0, 0.1), (1, 0.2), (3, 0.3), (5, 0.4)] {
+      XCTAssertEqual(try updates[i].result.get().bounds.size.x, Float(side))
+    }
+  }
+
+  func testFirstLoadErrorRecoversAndStopCancelsUpdates() async throws {
+    let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: false)
+    defer { try? FileManager.default.removeItem(at: dir) }
+    let file = dir.appendingPathComponent("invalid.qr")
+    try Data("fn main() -> Mesh { let x = cube(1) x }".utf8).write(to: file)
+    let watcher = LiveSource(file: file) { self.updates.append($0) }
+    watcher.start()
+    defer { watcher.stop() }
+    try await waitFor(1)
+    XCTAssertThrowsError(try updates[0].result.get()) { error in
+      XCTAssertTrue(String(describing: error).contains("let x: Mesh"))
+    }
+    try source(40).write(to: file, options: .atomic)
+    try await waitFor(2)
+    XCTAssertEqual(try updates[1].result.get().bounds.size.x, 0.04)
+    watcher.stop()
+    try source(100).write(to: file)
+    try await Task.sleep(for: .milliseconds(100))
+    XCTAssertEqual(updates.count, 2)
+  }
+
+  func testLatestWinsEvenIfSaveHappensDuringCompile() async throws {
+    let file = FileManager.default.temporaryDirectory.appendingPathComponent(
+      UUID().uuidString + ".qr")
+    defer { try? FileManager.default.removeItem(at: file) }
+    let old = source(100)
+    let new = source(200)
+    try old.write(to: file)
+    let watcher = LiveSource(
+      file: file,
+      compiler: { data in
+        if data == old { try new.write(to: file, options: .atomic) }
+        return try Model(data)
+      },
+      onUpdate: { self.updates.append($0) }
+    )
+    watcher.start()
+    defer { watcher.stop() }
+    try await waitFor(1)
+    XCTAssertEqual(try updates[0].result.get().bounds.size.x, 0.2)
+    try new.write(to: file, options: .atomic)
+    try await Task.sleep(for: .milliseconds(120))
+    XCTAssertEqual(updates.count, 1)
+  }
+}

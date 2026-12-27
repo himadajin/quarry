@@ -1,0 +1,11 @@
+[package]
+name = "quarry-ffi"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+
+[lib]
+crate-type = ["staticlib"]
+
+[dependencies]
+quarry-core = { path = "../quarry-core" }
