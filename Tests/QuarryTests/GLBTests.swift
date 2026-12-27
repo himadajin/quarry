@@ -92,7 +92,7 @@ final class GLBTests: XCTestCase {
     defer { try? FileManager.default.removeItem(at: directory) }
     let file = directory.appendingPathComponent("main.qr")
     let asset = directory.appendingPathComponent("素体 1.glb")
-    let code = #"fn main() -> Mesh { load_mesh("素体 1.glb").translate(Vec3(1,0,0)) }"#
+    let code = #"fn main(x: Float=1) -> Mesh { load_mesh("素体 1.glb").translate(Vec3(x,0,0)) }"#
     try Data(code.utf8).write(to: file)
     try triangle().write(to: asset)
     var results: [Update] = []
@@ -101,14 +101,22 @@ final class GLBTests: XCTestCase {
     defer { source.stop() }
     _ = try await source.refresh()
     XCTAssertEqual(try results.last?.result.get().bounds.minimum.x, 1)
+    let first = try VariantBatch(model: XCTUnwrap(results.last).result.get(), parameter: "x")
     try triangle(x: 2).write(to: asset, options: .atomic)
     _ = try await source.refresh()
     XCTAssertEqual(try results.last?.result.get().bounds.minimum.x, -1)
+    let second = try VariantBatch(model: XCTUnwrap(results.last).result.get(), parameter: "x")
     try FileManager.default.removeItem(at: asset)
     _ = try await source.refresh()
     XCTAssertThrowsError(try results.last?.result.get()) { error in
       XCTAssertTrue(String(describing: error).contains("素体 1.glb"))
     }
+    // Even after both versions disappear from disk, each running comparison
+    // must continue to use its own resolved import and program.
+    let old = try await first.evaluate(3)
+    let new = try await second.evaluate(3)
+    XCTAssertEqual(old.bounds.minimum.x, 3)
+    XCTAssertEqual(new.bounds.minimum.x, 1)
     try triangle().write(to: asset, options: .atomic)
     _ = try await source.refresh()
     _ = try await source.refresh()

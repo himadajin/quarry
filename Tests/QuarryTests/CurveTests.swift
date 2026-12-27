@@ -57,21 +57,33 @@ final class CurveTests: XCTestCase {
     let renderer = try Renderer()
     let n = 384
     let frame = try DetailFrame("-83.714,1423.8,81.632,42")
+    let base = try Model(Data(source.utf8), file: file)
+    let batch = try VariantBatch(model: base, parameter: "tipDepth")
     for (depth, sideX) in [(-10, Float(490.12)), (0, 482.46), (10, 474.80)] {
       let code = source.replacingOccurrences(
-        of: "tipDepth: Float = mm(0)", with: "tipDepth: Float = mm(\(depth))")
-      let model = try Model(Data(code.utf8), file: file)
+        of: "fn main(tipDepth: Float = mm(0))", with: "fn main(tipDepth: Float = mm(\(depth)))")
+      let independent = try Model(Data(code.utf8), file: file)
+      let model = try await batch.evaluate(Double(depth) / 1000)
+      XCTAssertEqual(model.reusedProjections, depth == -10 ? 0 : 1)
+      XCTAssertEqual(model.strandEnd, independent.strandEnd)
+      XCTAssertTrue(model.references[0].image === base.references[0].image)
       XCTAssertFalse(model.imported)
       let mesh = try DrawMesh(model: model, device: renderer.device)
+      let control = try DrawMesh(model: independent, device: renderer.device)
       for (name, pixel) in [("front", SIMD2<Float>(480, 234)), ("left", SIMD2(sideX, 253.20))] {
         let ref = try model.references.named(name)
         var camera = Camera()
         camera.frameReference(ref, aspect: 1)
         camera.frameDetail(frame)
         let map = try camera.mapping(ref, size: SIMD2(repeating: Float(n)))
+        let measured = ref.project(try XCTUnwrap(model.strandEnd))
+        XCTAssertEqual(measured.x, pixel.x, accuracy: 0.005)
+        XCTAssertEqual(measured.y, pixel.y, accuracy: 0.005)
         let expected = map.screen(at: pixel)
         let image = try renderer.capture(mesh, camera: camera, width: n, height: n)
         let bytes = try XCTUnwrap(image.dataProvider?.data) as Data
+        let single = try renderer.capture(control, camera: camera, width: n, height: n)
+        XCTAssertEqual(bytes, try XCTUnwrap(single.dataProvider?.data) as Data)
         // The light strand is the only bright object. Allow for partial
         // coverage at its sharp end, which can be narrower than a pixel.
         var bottom = -1

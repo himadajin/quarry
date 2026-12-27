@@ -84,10 +84,12 @@ public struct LookResponse: Codable, Sendable {
 enum Request: Codable, Sendable {
   case info
   case look(LookRequest)
+  case variants(VariantRequest)
 }
 enum Reply: Codable, Sendable {
   case info(SessionInfo)
   case look(LookResponse)
+  case variants(VariantReply)
   case failure(String)
 }
 
@@ -117,6 +119,25 @@ public enum Session {
 
   public static func captureURL() throws -> URL {
     try directory().appendingPathComponent(UUID().uuidString + ".png")
+  }
+
+  public static func runDirectory(_ id: UUID) throws -> URL {
+    try directory().appendingPathComponent("variants-" + id.uuidString, isDirectory: true)
+  }
+
+  /// No session is distinct from a failed session request. Never silently
+  /// fall back to disk after the viewer has accepted a request.
+  public static func variants(_ request: VariantRequest) throws -> VariantReply? {
+    try request.validate()
+    do {
+      switch try Socket.call(.variants(request), at: endpoint(request.file)) {
+      case .variants(let reply) where reply.file == request.file: return reply
+      case .failure(let message): throw Diagnostic(message)
+      default: throw Diagnostic("Unexpected reply from Quarry viewer")
+      }
+    } catch is Socket.Inactive {
+      return nil
+    }
   }
 
   public static func list() throws -> [SessionInfo] {
@@ -151,11 +172,12 @@ public enum Session {
 
 public final class SessionServer {
   public typealias Capture = @MainActor @Sendable (LookRequest) async -> LookResponse
+  public typealias Compare = @MainActor @Sendable (VariantRequest) async -> VariantReply
   private let events: DispatchSourceRead
   private let endpoint: URL
   private let lockFD: Int32
 
-  public init(info: SessionInfo, capture: @escaping Capture) throws {
+  public init(info: SessionInfo, compare: Compare? = nil, capture: @escaping Capture) throws {
     let url = try Session.endpoint(info.file)
     endpoint = url
     let lock = open(url.path + ".lock", O_CREAT | O_RDWR | O_CLOEXEC | O_NOFOLLOW, 0o600)
@@ -202,6 +224,13 @@ public final class SessionServer {
               let response = await capture(look)
               finish(.look(response))
             }
+          case .variants(let batch) where batch.file == info.file:
+            guard let compare else {
+              finish(.failure("This viewer does not support variants"))
+              return
+            }
+            try batch.validate()
+            Task { finish(.variants(await compare(batch))) }
           default: finish(.failure("Session document changed"))
           }
         } catch { finish(.failure("Invalid session request")) }

@@ -4,6 +4,7 @@ use super::{Mesh, TopologyId, V3};
 use crate::{Location, Result};
 use std::sync::Arc;
 
+#[derive(Clone, PartialEq)]
 pub(crate) enum Selector {
     Part(Arc<str>),
     Material(Arc<str>),

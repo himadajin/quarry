@@ -9,13 +9,19 @@ enum Quarry {
       quarry view FILE.{qr,glb} [--reference NAME] [--opacity 0...1] [--contour] [--frame-mm X,Y,Z,HEIGHT]
       quarry check FILE.{qr,glb}
       quarry sessions
+      quarry variants [FILE.qr] --param NAME --values V1,V2,... [--reference NAME,... | --camera ANGLE,...] [--opacity 0...1] [--contour] [--frame-mm X,Y,Z,HEIGHT] [--width N] [--height N] [--output DIR] [--standalone]
       quarry look [FILE.{qr,glb}] [--reference NAME] [--opacity 0...1] [--contour] [--frame-mm X,Y,Z,HEIGHT] [--camera current|front|right|top] [--width N] [--height N] [--output FILE.png]
       quarry render FILE.{qr,glb} --output FILE.png [--reference NAME] [--opacity 0...1] [--contour] [--frame-mm X,Y,Z,HEIGHT] [--width N] [--height N]
     """
 
-  @MainActor static func main() {
+  @MainActor static func main() async {
     do {
-      try run(Array(CommandLine.arguments.dropFirst()))
+      let args = Array(CommandLine.arguments.dropFirst())
+      if args.first == "variants" {
+        try await variants(args.dropFirst())
+      } else {
+        try run(args)
+      }
     } catch {
       FileHandle.standardError.write(Data("\(error)\n".utf8))
       exit(1)
@@ -69,33 +75,11 @@ enum Quarry {
         }
         let output = URL(fileURLWithPath: destination)
         let model = try Model(read(), file: file)
-        try model.references.validateOutput(output)
-        let reference =
-          try request.reference.map { try model.references.named($0) } ?? model.references.first
-        if reference == nil, request.opacity != nil {
-          throw Diagnostic("--opacity requires a reference")
-        }
-        let (width, height) = try request.dimensions(
-          defaultWidth: reference?.image.width ?? request.width ?? 1024,
-          defaultHeight: reference?.image.height ?? request.height ?? 768)
-        let renderer = try Renderer()
-        let mesh = try DrawMesh(model: model, device: renderer.device)
-        var camera = Camera()
-        var overlay: Overlay?
-        if let reference {
-          camera.frameReference(reference, aspect: Float(width) / Float(height))
-          overlay = try Overlay(reference, device: renderer.device)
-          overlay?.contour = request.contour == true
-          if let amount = request.opacity { overlay?.opacity = amount }
-        } else if request.frameMM != nil {
-          camera.yaw = 0
-          camera.pitch = 0
-        } else {
-          camera.frame(mesh.bounds, aspect: Float(width) / Float(height), padding: 1.08)
-        }
-        if let frame = request.frameMM { camera.frameDetail(frame) }
-        let image = try renderer.capture(
-          mesh, camera: camera, width: width, height: height, overlay: overlay)
+        let scene = try CaptureScene.standalone(model, requests: [request])
+        let view = try scene.prepare(request)
+        let (width, height) = (view.settings.width, view.settings.height)
+        let mesh = try DrawMesh(model: model, device: scene.renderer.device)
+        let image = try view.image(mesh, renderer: scene.renderer)
         try Renderer.savePNG(image, to: output)
         print("\(output.path)  \(width)×\(height)  \(model.triangleCount) triangles")
       default: throw Diagnostic(usage)

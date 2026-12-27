@@ -1,7 +1,7 @@
 //! The only unsafe code in the core pipeline. Paired with Sources/CQuarry/quarry.h.
-use quarry_core::{MeshPart, Reference, RenderMesh, Vertex};
+use quarry_core::{MeshPart, Reference, RenderMesh, Snapshot, Variants, Vertex};
 use std::ffi::c_void;
-use std::ffi::{CString, c_char};
+use std::ffi::{CStr, CString, c_char};
 use std::ptr;
 use std::sync::Arc;
 
@@ -11,8 +11,13 @@ type Load = unsafe extern "C" fn(*mut c_void, *const c_char) -> *const QrResult;
 pub struct QrResult {
     mesh: Arc<RenderMesh>,
     references: Vec<Arc<Reference>>,
+    snapshot: Option<Arc<Snapshot>>,
+    evaluated_nodes: usize,
+    reused_projections: usize,
     error: Option<CString>,
 }
+
+pub struct QrVariants(Result<Variants, CString>);
 
 #[repr(C)]
 pub struct QrReference {
@@ -39,6 +44,10 @@ pub struct QrMesh {
     edit_count: usize,
     minimum: [f32; 3],
     maximum: [f32; 3],
+    evaluated_nodes: usize,
+    reused_projections: usize,
+    strand_end: [f32; 3],
+    has_strand_end: bool,
 }
 
 fn run(
@@ -51,8 +60,8 @@ fn run(
     let program = quarry_core::compile(source).map_err(|e| e.to_string())?;
     if evaluate {
         let references = program.references().map_err(|e| e.to_string())?;
-        let mesh = program
-            .evaluate_with(|path| {
+        let (snapshot, mesh) = program
+            .snapshot(|path| {
                 let callback = load.ok_or("missing mesh resolver")?;
                 let path = CString::new(path).map_err(|_| "invalid path")?;
                 // qr_compile borrows the context and returned handles for this call.
@@ -67,7 +76,8 @@ fn run(
         Ok(QrResult {
             mesh: Arc::new(mesh),
             references,
-            error: None,
+            snapshot: Some(snapshot),
+            ..Default::default()
         })
     } else {
         Ok(QrResult::default())
@@ -95,6 +105,69 @@ pub unsafe extern "C" fn qr_compile(
     let result = std::panic::catch_unwind(|| run(bytes, evaluate, context, load))
         .unwrap_or_else(|_| Err("1:1: internal error during evaluation".into()));
     owned(result)
+}
+
+/// # Safety
+/// base must be a live compilation, parameter a non-null C string. The
+/// returned batch owns a snapshot and is released once with qr_variants_free.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn qr_variants(
+    base: *const QrResult,
+    parameter: *const c_char,
+) -> *mut QrVariants {
+    let result = (|| {
+        let name = unsafe { CStr::from_ptr(parameter) }
+            .to_str()
+            .map_err(|_| "expected a UTF-8 parameter name")?;
+        let snapshot = unsafe { &*base }
+            .snapshot
+            .as_ref()
+            .ok_or("variants requires an evaluated .qr program")?;
+        snapshot.variants(name).map_err(|e| e.to_string())
+    })();
+    Box::into_raw(Box::new(QrVariants(result.map_err(message))))
+}
+
+/// # Safety
+/// batch must be live. The error string is borrowed until qr_variants_free.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn qr_variants_error(batch: *const QrVariants) -> *const c_char {
+    unsafe { &*batch }
+        .0
+        .as_ref()
+        .err()
+        .map_or(ptr::null(), |s| s.as_ptr())
+}
+
+/// # Safety
+/// batch must be live and exclusively borrowed during evaluation. Each
+/// returned mesh has its own lifetime and must be released with qr_free.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn qr_variant(batch: *mut QrVariants, value: f64) -> *mut QrResult {
+    let result = std::panic::catch_unwind(|| {
+        let batch = unsafe { &mut *batch }
+            .0
+            .as_mut()
+            .map_err(|e| e.to_string_lossy().into_owned())?;
+        let mesh = batch.evaluate(value).map_err(|e| e.to_string())?;
+        Ok(QrResult {
+            mesh: Arc::new(mesh),
+            evaluated_nodes: batch.evaluated_nodes(),
+            reused_projections: batch.reused_projections(),
+            ..Default::default()
+        })
+    })
+    .unwrap_or_else(|_| Err("1:1: internal error during variant evaluation".into()));
+    owned(result)
+}
+
+/// # Safety
+/// batch must be uniquely owned and previously returned by qr_variants.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn qr_variants_free(batch: *mut QrVariants) {
+    if !batch.is_null() {
+        drop(unsafe { Box::from_raw(batch) });
+    }
 }
 
 #[repr(C)]
@@ -182,11 +255,15 @@ pub unsafe extern "C" fn qr_import(
     )
 }
 
+fn message(text: String) -> CString {
+    CString::new(text.replace('\0', "\\0")).unwrap()
+}
+
 fn owned(result: Result<QrResult, String>) -> *mut QrResult {
     let owned = match result {
         Ok(result) => result,
-        Err(message) => QrResult {
-            error: Some(CString::new(message.replace('\0', "\\0")).unwrap()),
+        Err(error) => QrResult {
+            error: Some(message(error)),
             ..Default::default()
         },
     };
@@ -253,6 +330,7 @@ pub unsafe extern "C" fn qr_mesh(result: *const QrResult) -> QrMesh {
             maximum[i] = maximum[i].max(v.position[i]);
         }
     }
+    let end = mesh.strand_end();
     QrMesh {
         vertices: mesh.vertices.as_ptr(),
         indices: mesh.indices.as_ptr(),
@@ -262,6 +340,10 @@ pub unsafe extern "C" fn qr_mesh(result: *const QrResult) -> QrMesh {
         edit_count: mesh.edit_count(),
         minimum,
         maximum,
+        evaluated_nodes: owner.evaluated_nodes,
+        reused_projections: owner.reused_projections,
+        strand_end: end.unwrap_or_default(),
+        has_strand_end: end.is_some(),
     }
 }
 
@@ -277,6 +359,31 @@ pub unsafe extern "C" fn qr_free(result: *mut QrResult) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn variant_handles_outlive_the_base_and_failed_candidates() {
+        let src = b"fn main(size: Float=0.1)->Mesh { cube(size) }";
+        unsafe {
+            let base = qr_compile(src.as_ptr(), src.len(), true, ptr::null_mut(), None);
+            let bad = qr_variants(base, c"other".as_ptr());
+            assert!(!qr_variants_error(bad).is_null());
+            qr_variants_free(bad);
+            let batch = qr_variants(base, c"size".as_ptr());
+            assert!(qr_variants_error(batch).is_null());
+            qr_free(base);
+            let a = qr_variant(batch, 0.2);
+            let invalid = qr_variant(batch, -1.);
+            assert!(!qr_error(invalid).is_null());
+            assert_eq!(qr_mesh(invalid).vertex_count, 0);
+            qr_free(invalid);
+            let b = qr_variant(batch, 0.4);
+            qr_variants_free(batch);
+            assert_eq!(qr_mesh(a).maximum, [0.1; 3]);
+            assert_eq!(qr_mesh(b).maximum, [0.2; 3]);
+            qr_free(a);
+            qr_free(b);
+        }
+    }
 
     #[test]
     fn layouts_and_lifetimes() {

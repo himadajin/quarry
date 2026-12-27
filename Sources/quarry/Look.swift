@@ -9,22 +9,24 @@ extension Quarry {
     print(String(decoding: data, as: UTF8.self))
   }
 
+  static func document(_ options: inout ArraySlice<String>) throws -> URL {
+    if let path = options.first, !path.hasPrefix("--") {
+      options.removeFirst()
+      return URL(fileURLWithPath: path)
+    }
+    let sessions = try Session.list()
+    guard sessions.count == 1 else {
+      throw Diagnostic(
+        sessions.isEmpty
+          ? "No active session. Start 'quarry view FILE.qr' first."
+          : "Multiple sessions. Specify a FILE.qr from 'quarry sessions'.")
+    }
+    return URL(fileURLWithPath: sessions[0].file)
+  }
+
   static func look(_ args: [String]) throws {
     var options = args[...]
-    let file: URL
-    if let path = options.first, !path.hasPrefix("--") {
-      file = URL(fileURLWithPath: path)
-      options.removeFirst()
-    } else {
-      let sessions = try Session.list()
-      guard sessions.count == 1 else {
-        throw Diagnostic(
-          sessions.isEmpty
-            ? "No active session. Start 'quarry view FILE.qr' first."
-            : "Multiple sessions. Specify a FILE.qr from 'quarry sessions'.")
-      }
-      file = URL(fileURLWithPath: sessions[0].file)
-    }
+    let file = try document(&options)
     let request = try Self.options("look", file: file, args: options)
     var response = try Session.look(request)
     guard response.error == nil, let path = response.image,

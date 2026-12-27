@@ -3,7 +3,7 @@
 use crate::{Location, Result};
 use std::sync::Arc;
 
-#[derive(Debug)]
+#[derive(Debug, PartialEq)]
 pub struct Reference {
     pub name: Arc<str>,
     pub path: Arc<str>,

@@ -2,6 +2,7 @@
 //! Project once per edit vertex and test all the requested rays in that basis.
 use super::{Curve, Mesh, V3, add, check_point, dot, mul, unit};
 use crate::{Location, Reference, Result};
+use std::sync::Arc;
 
 #[derive(Clone, Copy)]
 struct Hit {
@@ -9,15 +10,38 @@ struct Hit {
     normal: V3,
 }
 
-impl Curve {
-    pub(super) fn project(
-        reference: &Reference,
+// Offsets do not change ray intersections. Keep only the hits, not the
+// projected surface or its vertex buffers, between candidate evaluations.
+pub(super) struct Projection {
+    reference: Arc<Reference>,
+    pixels: Arc<[[f32; 2]]>,
+    hits: Vec<Hit>,
+}
+
+impl Projection {
+    pub(super) fn cast(
+        reference: Arc<Reference>,
         surface: &Mesh,
-        pixels: &[[f32; 2]],
-        offsets: Option<&[f64]>,
+        pixels: Arc<[[f32; 2]]>,
         at: Location,
     ) -> Result<Self> {
-        Self::check_count(pixels.len(), at)?;
+        Curve::check_count(pixels.len(), at)?;
+        let hits = first_hits(&reference, surface, &pixels, at)?;
+        let hits = hits.into_iter().enumerate().map(|(i, hit)| {
+            hit.ok_or_else(|| at.error(format!(
+                "project_curve: control point {} ({}, {}) in reference '{}' missed the target surface",
+                i + 1, pixels[i][0], pixels[i][1], reference.name
+            )))
+        }).collect::<Result<_>>()?;
+        Ok(Self {
+            reference,
+            pixels,
+            hits,
+        })
+    }
+
+    pub(super) fn curve(&self, offsets: Option<&[f64]>, at: Location) -> Result<Curve> {
+        let pixels = &self.pixels;
         if let Some(values) = offsets
             && values.len() != pixels.len()
         {
@@ -27,18 +51,11 @@ impl Curve {
                 values.len()
             )));
         }
-        let hits = first_hits(reference, surface, pixels, at)?;
         let mut points = Vec::with_capacity(pixels.len());
         let mut normals = Vec::with_capacity(pixels.len());
-        for (i, (hit, &pixel)) in hits.into_iter().zip(pixels).enumerate() {
-            let Some(hit) = hit else {
-                return Err(at.error(format!(
-                    "project_curve: control point {} ({}, {}) in reference '{}' missed the target surface",
-                    i + 1, pixel[0], pixel[1], reference.name
-                )));
-            };
+        for (i, (hit, &pixel)) in self.hits.iter().zip(pixels.iter()).enumerate() {
             let offset = offsets.map_or(0., |values| values[i] as f32);
-            let point = reference.unproject(pixel, hit.depth + offset);
+            let point = self.reference.unproject(pixel, hit.depth + offset);
             if check_point(point, at).is_err() {
                 return Err(at.error(format!(
                     "project_curve: depth offset for control point {} is outside preview range",
@@ -48,7 +65,7 @@ impl Curve {
             points.push(point);
             normals.push(hit.normal);
         }
-        Self::interpolate(&points, None, Some(&normals), at)
+        Curve::interpolate(&points, None, Some(&normals), at)
     }
 }
 

@@ -7,12 +7,14 @@ mod geometry;
 mod reference;
 mod syntax;
 mod topology;
+mod variants;
 
 pub use check::Program;
 pub use geometry::{RenderMesh, Vertex};
 pub use reference::Reference;
 use std::fmt;
 pub use topology::MeshPart;
+pub use variants::{Snapshot, Variants};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Location {
@@ -70,6 +72,6 @@ impl Program {
         &self,
         mut load: impl FnMut(&str) -> std::result::Result<std::sync::Arc<RenderMesh>, String>,
     ) -> Result<RenderMesh> {
-        eval::evaluate(self, &mut load)
+        eval::evaluate(self, &[], &mut load, None)
     }
 }

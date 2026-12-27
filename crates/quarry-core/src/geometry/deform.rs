@@ -5,6 +5,7 @@ use super::{
 use crate::{Location, Result};
 use std::{collections::HashMap, sync::Arc};
 
+#[derive(Clone, PartialEq)]
 pub(crate) enum Edit {
     Move(V3),
     Scale { factors: V3, pivot: V3 },

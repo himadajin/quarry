@@ -22,6 +22,9 @@ typedef struct {
     size_t edit_count;
     float minimum[3];
     float maximum[3];
+    size_t evaluated_nodes, reused_projections;
+    float strand_end[3];
+    bool has_strand_end;
 } QrMesh;
 
 // Borrowed UTF-8 slices and orthographic camera calibration. The host owns
@@ -35,6 +38,14 @@ typedef struct {
 // Synchronous resolver. Returned handles stay owned by context until qr_compile returns.
 typedef const QrResult *(*QrLoad)(void *context, const char *path);
 QrResult *qr_compile(const uint8_t *source, size_t length, bool evaluate, void *context, QrLoad load);
+
+// One batch holds its own immutable program and resolved imports. Evaluate
+// serially. Each result owns its mesh, while cameras stay with the base model.
+typedef struct QrVariants QrVariants;
+QrVariants *qr_variants(const QrResult *base, const char *parameter);
+const char *qr_variants_error(const QrVariants *batch);
+QrResult *qr_variant(QrVariants *batch, double value);
+void qr_variants_free(QrVariants *batch);
 // Each part covers a range of triangle indices (first, count).
 // Labels are packed consecutively as UTF-8 node name, material name per part.
 typedef struct {

@@ -48,6 +48,29 @@ struct Result: Decodable {
   }
 }
 
+struct Comparison: Decodable {
+  let session: UUID?
+  let revision, displayedRevision: Int?
+  let directory: String
+  let manifest: String
+  let comparison: String?
+  let candidates: [Candidate]
+  struct Candidate: Decodable {
+    let value: Double
+    let images: [Image]
+    let error: String?
+    let reusedProjections: Int?
+  }
+  struct Image: Decodable {
+    let view, image: String
+    let strandEndPX: [Float]
+  }
+  func bytes(_ candidate: Int, _ view: Int) throws -> Data {
+    let name = candidates[candidate].images[view].image
+    return try Data(contentsOf: URL(fileURLWithPath: directory).appendingPathComponent(name))
+  }
+}
+
 func verify() throws {
   let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
   try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: false)
@@ -240,10 +263,10 @@ func verify() throws {
   func saveStrand(depth: Int, tip: Int = 160) throws {
     let code = """
       \(cameras)
-      fn main() -> Mesh {
+      fn main(tipDepth: Float=mm(\(depth)), tipU: Float=\(tip)) -> Mesh {
           let surface: Mesh = cube(mm(120)).translate(Vec3(0,0,-mm(60)))
           let path: Curve = front().project_curve(surface,
-              [Vec2(160,80), Vec2(160,120), Vec2(\(tip),160)], offsets: [0,0,mm(\(depth))])
+              [Vec2(160,80), Vec2(160,120), Vec2(tipU,160)], offsets: [0,0,tipDepth])
           path.strand([mm(14),mm(36),0], [mm(12),mm(26),0]).paint(Color(1,0,0))
       }
       """
@@ -263,6 +286,84 @@ func verify() throws {
   try saveStrand(depth: 0)
   try look(21, expectedChannel: 0, reference: "left", opacity: 0)
   guard try Data(contentsOf: image) == side else { throw Failure("Strand recovery changed shape") }
+
+  func compare(_ param: String, _ values: String, standalone: Bool = false, status: Int32 = 0)
+    throws -> Data
+  {
+    try run(
+      [
+        "variants", file.path, "--param", param, "--values", values, "--reference", "front,left",
+        "--opacity", "0", "--width", "320", "--height", "240", "--output", dir.path,
+      ] + (standalone ? ["--standalone"] : []), status: status)
+  }
+
+  // Save and immediately ask once for three variants, not six look requests.
+  try saveStrand(depth: 12)
+  let saved = try Data(contentsOf: file)
+  let result = try JSONDecoder().decode(
+    Comparison.self, from: compare("tipDepth", "-12mm,0mm,+12mm"))
+  guard result.session == active.session, result.revision == 22, result.displayedRevision == 22,
+    result.candidates.map(\.value) == [-0.012, 0, 0.012],
+    result.candidates.map(\.reusedProjections) == [0, 1, 1],
+    let sheet = result.comparison, FileManager.default.fileExists(atPath: result.manifest),
+    CGImageSourceCreateWithURL(URL(fileURLWithPath: sheet) as CFURL, nil) != nil
+  else { throw Failure("Wrong batch revision, order, cache or report") }
+  for (i, row) in result.candidates.enumerated() {
+    guard row.error == nil, row.images.map(\.view) == ["front", "left"],
+      row.images[0].strandEndPX == [160, 160],
+      abs(row.images[1].strandEndPX[0] - Float(172 - 12 * i)) < 0.001
+    else { throw Failure("Wrong strand endpoint in candidate \(i)") }
+    for j in 0...1 {
+      guard let source = try CGImageSourceCreateWithData(result.bytes(i, j) as CFData, nil),
+        let png = CGImageSourceCreateImageAtIndex(source, 0, nil),
+        png.width == 320, png.height == 240
+      else { throw Failure("Invalid variant frame") }
+    }
+  }
+  guard try result.bytes(1, 1) == side, try result.bytes(2, 1) == lifted else {
+    throw Failure("Batch pixels differ from individual look captures")
+  }
+  let offline = try JSONDecoder().decode(
+    Comparison.self, from: compare("tipDepth", "mm(-12),0,0.012", standalone: true))
+  guard offline.session == nil, offline.revision == nil, offline.candidates.count == 3 else {
+    throw Failure("Standalone comparison unexpectedly used the active session")
+  }
+  for i in 0..<3 {
+    for j in 0..<2 {
+      guard try offline.bytes(i, j) == result.bytes(i, j) else {
+        throw Failure("Different live and standalone captures at (\(i), \(j))")
+      }
+    }
+  }
+  try look(22, expectedChannel: 0)
+  let normal = try Data(contentsOf: image)
+  let partial = try JSONDecoder().decode(Comparison.self, from: compare("tipU", "160,250,160"))
+  guard partial.directory != result.directory, partial.revision == 22,
+    partial.candidates.count == 3,
+    partial.candidates[1].error?.contains("control point 3 (250, 160)") == true,
+    partial.candidates[1].images.isEmpty, try partial.bytes(0, 1) == lifted,
+    try partial.bytes(2, 1) == lifted, try result.bytes(1, 1) == side
+  else { throw Failure("Variant failure leaked across candidates or reports") }
+  let failed = try JSONDecoder().decode(
+    Comparison.self, from: compare("tipU", "250,300", status: 1))
+  guard failed.comparison == nil,
+    failed.candidates.allSatisfy({ $0.error != nil && $0.images.isEmpty })
+  else { throw Failure("Failed comparison returned stale images") }
+  try look(22, expectedChannel: 0)
+  guard try Data(contentsOf: image) == normal, try Data(contentsOf: file) == saved else {
+    throw Failure("Comparison changed the source or the visible camera and model")
+  }
+  try saveStrand(depth: 0, tip: 250)
+  let invalid = try JSONDecoder().decode(Result.self, from: compare("tipDepth", "0,1", status: 1))
+  guard invalid.revision == 23, invalid.displayedRevision == 22,
+    invalid.error?.contains("control point 3") == true
+  else {
+    throw Failure("Requested variants from stale base geometry")
+  }
+  try saveStrand(depth: 0)
+  try look(24, expectedChannel: 0, reference: "left", opacity: 0)
+  guard try Data(contentsOf: image) == side else { throw Failure("Wrong default after comparison") }
+  print("r22–24: variants, fixed views, diagnostics and unchanged source/display verified")
 }
 
 do { try verify() } catch {

@@ -10,7 +10,7 @@ mod sweep;
 
 use curve::Curve;
 pub(crate) use deform::Edit;
-pub(crate) use graph::{Graph, Node, NodeId};
+pub(crate) use graph::{BatchCache, Graph, Node, NodeId};
 use selection::Selection;
 pub(crate) use selection::Selector;
 use std::sync::Arc;
@@ -34,7 +34,7 @@ pub struct RenderMesh {
     pub(crate) layout: crate::topology::Layout,
 }
 
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, PartialEq)]
 pub(crate) enum Primitive {
     Box(V3),
     Sphere(f32),

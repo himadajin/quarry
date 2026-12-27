@@ -15,6 +15,8 @@ pub(crate) struct Layout {
     pub draw_to_edit: Vec<u32>,
     pub first_draw: Vec<u32>,
     pub parts: Vec<MeshPart>,
+    // Draw indices of the final section centers, including pointed tips.
+    pub strand_ends: Vec<u32>,
     // Normal discontinuities are independent of position discontinuities.
     normal_groups: OnceLock<Vec<u32>>,
     adjacency: OnceLock<Adjacency>,
@@ -28,6 +30,8 @@ impl Layout {
             .extend(other.draw_to_edit.iter().map(|i| i + edit));
         self.first_draw
             .extend(other.first_draw.iter().map(|i| i + draw as u32));
+        self.strand_ends
+            .extend(other.strand_ends.iter().map(|i| i + draw as u32));
         self.parts.extend(other.parts.iter().map(|p| MeshPart {
             name: p.name.clone(),
             material: p.material.clone(),
@@ -102,6 +106,15 @@ impl RenderMesh {
     }
     pub fn edit_count(&self) -> usize {
         self.layout.first_draw.len()
+    }
+
+    /// Resolve against the final draw stream, after transformations and
+    /// deformations. Do not guess which end to measure in a multi-strand model.
+    pub fn strand_end(&self) -> Option<[f32; 3]> {
+        let &[index] = self.layout.strand_ends.as_slice() else {
+            return None;
+        };
+        Some(self.vertices[index as usize].position)
     }
 
     /// Draw vertices at one edit point smooth together only if their original

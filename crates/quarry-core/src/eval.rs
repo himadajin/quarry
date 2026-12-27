@@ -94,17 +94,19 @@ pub(crate) fn references(program: &Program) -> Result<Vec<Arc<Reference>>> {
 
 pub(crate) fn evaluate(
     program: &Program,
+    arguments: &[Option<Expr>],
     load: &mut crate::geometry::Resolver<'_>,
+    cache: Option<&mut crate::geometry::BatchCache>,
 ) -> Result<RenderMesh> {
     let mut eval = Eval::new(program);
     let main = &program.functions[program.main];
-    let value = eval.function(program.main, &[], &[], 0, main.at)?;
+    let value = eval.function(program.main, arguments, &[], 0, main.at)?;
     let roots = match &value {
         Value::Geometry(id) => std::slice::from_ref(id),
         Value::Geometries(ids) => ids.as_ref(),
         _ => unreachable!("checked main return type"),
     };
-    eval.graph.render(roots, main.body.at, load)
+    eval.graph.render(roots, main.body.at, load, cache)
 }
 
 struct Eval<'a> {
@@ -313,12 +315,12 @@ impl<'a> Eval<'a> {
                 let Value::Pairs(pixels) = &v[2] else {
                     unreachable!("checked [Vec2]")
                 };
-                Node::ProjectCurve {
+                let projection = Node::Project {
                     reference: v[0].reference().clone(),
                     surface: v[1].geometry(),
                     pixels: pixels.clone(),
-                    offsets: v.get(3).map(Value::floats),
-                }
+                };
+                Node::ProjectedCurve(self.graph.push(projection, at), v.get(3).map(Value::floats))
             }
             Strand => Node::Strand {
                 path: v[0].geometry(),

@@ -70,6 +70,7 @@ impl std::fmt::Display for Type {
 pub struct Program {
     pub(crate) functions: Vec<Function>,
     pub(crate) main: usize,
+    pub(crate) main_params: Vec<String>,
     pub(crate) references: Option<usize>,
 }
 
@@ -427,6 +428,7 @@ pub(crate) fn check(functions: Vec<syntax::Function<'_>>) -> Result<Program> {
             .at
             .error("main must return Mesh, [Mesh], Curve or [Curve]"));
     }
+    let mut main_params = Vec::new();
     for p in &functions[main].params {
         if p.default.is_none() {
             return Err(p.name.at.error(format!(
@@ -434,6 +436,7 @@ pub(crate) fn check(functions: Vec<syntax::Function<'_>>) -> Result<Program> {
                 p.name.text
             )));
         }
+        main_params.push(p.name.text.to_owned());
     }
     let references = if let Some(sig) = signatures.get("references") {
         let Target::User(id) = sig.target else {
@@ -492,6 +495,7 @@ pub(crate) fn check(functions: Vec<syntax::Function<'_>>) -> Result<Program> {
     Ok(Program {
         functions: checked,
         main,
+        main_params,
         references,
     })
 }

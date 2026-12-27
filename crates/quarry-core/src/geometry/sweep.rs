@@ -63,6 +63,14 @@ impl Curve {
         let mut ids: Vec<_> = (0..mesh.vertices.len() as u32).collect();
         let mut next = ids.len() as u32;
         for i in [0, rings.len() - 1] {
+            if i != 0 {
+                let center = if rings[i].pointed {
+                    rings[i].first
+                } else {
+                    mesh.vertices.len() as u32 // cap writes the center first
+                };
+                mesh.layout.strand_ends.push(center);
+            }
             if !rings[i].pointed {
                 rings[i].cap(&mut mesh, &mut ids, next, self.samples[i], i != 0);
                 next += 1;

@@ -75,6 +75,7 @@ enum Socket {
   static func call(_ request: Request, at url: URL) throws -> Reply {
     let fd = try open(url, listening: false)
     defer { close(fd) }
+    if case .variants = request { try configure(fd, timeout: 120) }
     try send(request, to: fd)
     return try receive(from: fd)
   }

@@ -125,50 +125,29 @@ import QuarryMetal
     }
   }
 
-  // Preset captures never move the viewer. An explicit reference uses its own
-  // native aspect and framing, even if the user is orbiting or zoomed in.
+  func captureScene() throws -> CaptureScene {
+    guard let model else { throw Diagnostic("No model loaded") }
+    return CaptureScene(
+      renderer: renderer, model: model, camera: camera, plates: plates, current: currentOverlay,
+      width: Int(drawableSize.width), height: Int(drawableSize.height), grid: showGrid)
+  }
+
   func capture(_ request: LookRequest, response: inout LookResponse) async throws {
-    guard let mesh, let model else { throw Diagnostic("No model loaded") }
-    try request.validateCamera()
-    if let path = request.outputPath {
-      try model.references.validateOutput(URL(fileURLWithPath: path))
-    }
-    var pose = camera
-    var overlay = currentOverlay
-    if let name = request.reference {
-      _ = try model.references.named(name)
-      overlay = plates.first { $0.reference.name == name }
-    } else if request.camera != .current {
-      overlay = nil
-      pose.orthographic = true
-      pose.yaw = request.camera == .right ? .pi / 2 : 0
-      pose.pitch = request.camera == .top ? .pi / 2 : 0
-    }
-    if request.opacity != nil || request.contour != nil {
-      guard overlay != nil else { throw Diagnostic("--opacity requires an active reference") }
-      overlay?.opacity = request.opacity ?? (request.contour == true ? 1 : Overlay.defaultOpacity)
-      overlay?.contour = request.contour == true
-    }
-    let fixed = request.reference == nil ? nil : overlay?.reference
-    let (width, height) = try request.dimensions(
-      defaultWidth: fixed?.image.width ?? Int(drawableSize.width),
-      defaultHeight: fixed?.image.height ?? Int(drawableSize.height))
-    if let fixed { pose.frameReference(fixed, aspect: Float(width) / Float(height)) }
-    if let frame = request.frameMM { pose.frameDetail(frame) }
-    let image = try renderer.capture(
-      mesh, camera: pose, width: width, height: height, showGrid: showGrid, overlay: overlay)
+    guard let mesh else { throw Diagnostic("No model loaded") }
+    let view = try captureScene().prepare(request)
+    let image = try view.image(mesh, renderer: renderer)
     let url = try Session.captureURL()
     try await Task.detached(priority: .userInitiated) {
       try Renderer.savePNG(image, to: url)
     }.value
-    response.camera = request.camera
-    response.frameMM = request.frameMM
-    response.reference = overlay?.reference.name
-    response.opacity = overlay?.opacity
-    response.contour = overlay?.contour
-    response.mapping = try overlay?.mapping(camera: pose, width: width, height: height)
-    response.width = width
-    response.height = height
+    response.camera = view.settings.camera
+    response.frameMM = view.settings.frameMM
+    response.reference = view.settings.reference
+    response.opacity = view.settings.opacity
+    response.contour = view.settings.contour
+    response.mapping = view.settings.mapping
+    response.width = view.settings.width
+    response.height = view.settings.height
     response.image = url.path
   }
 

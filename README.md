@@ -2,7 +2,7 @@
 
 Quarry Language で書いた形状を macOS のビューワーで確認する 3D モデリングエンジンです。Codex がソースを保存すると、ビューワーが同じ視点でモデルを更新します。
 
-現在は [Prototype 0.1](docs/prototype-0.1.md) の M1〜M9 までを実装しています。言語処理系と形状計算は Rust、アプリケーションは Swift、描画は Metal です。
+[Prototype 0.1](docs/prototype-0.1.md) の M1〜M10 を実装しています。言語処理系と形状計算は Rust、アプリケーションは Swift、描画は Metal です。
 
 ## 起動
 
@@ -185,6 +185,41 @@ fn main(tipDepth: Float = mm(0)) -> Mesh {
 .build/release/quarry look examples/lily-fringe.qr --reference left --frame-mm 0,1460,0,350 --contour --opacity 0.55 --output left.png
 ```
 
+## 複数案を同じ視点で比較する
+
+`make variants` で [Lily の前髪](examples/lily-fringe.qr)の毛先だけを −10、0、+10 mm 動かし、3 案を正面と側面から撮影します。上記の参考画像 3 枚を使います。ビューワーが開いていればそのセッションで処理し、開いていなければ単独で実行します。次のコマンドと同じ設定です。
+
+```sh
+.build/release/quarry variants examples/lily-fringe.qr \
+  --param tipDepth --values -10mm,0mm,+10mm \
+  --reference front,left --frame-mm -18,1477,62,242 \
+  --width 768 --height 768 --contour --opacity 0.55 \
+  --output output/lily-variants
+```
+
+標準出力の JSON の `comparison` が一覧 PNG の絶対パスです。列は入力順の候補、行は指定順の視点です。青い丸は生成した毛束の終点を投影した位置です。正面で同じ点に重なり、`left` で 10 mm ごとに約 7.66 px 左へ動きます。この座標は元の参考画像の単位です。
+
+- `directory` は実行ごとに新しく作るフォルダです。`--output` はその親ディレクトリを指定します。省略時は一時領域を使います。過去の結果も残ります。
+- `manifest` は測定値と撮影条件を保存した JSON です。`views` は全案が共有するカメラ、元画像との対応、濃度、輪郭の設定です。`candidates` は指定順に入力表記、実際の数値、寸法、頂点数、三角形数、各画像のファイル名または診断を返します。
+- `candidates[i].images[j].image` は `directory` からの相対パスです。例えば `02-02.png` は 0 mm 案の側面です。個別 PNG は一覧用の文字や印を含みません。
+- 毛束が 1 束なら `measurements.strandEndMM` が変形・配置後の終点、参考画像を使った場合は各 `strandEndPX` が元画像上の座標です。隠れている点にも座標があります。毛束が複数ある場合は測定対象を推測しません。
+
+外部素材なしでも [立方体](examples/cube.qr)で試せます。
+
+```sh
+.build/release/quarry variants examples/cube.qr --param size \
+  --values 80mm,100mm,120mm --camera front,right \
+  --frame-mm 0,0,0,150 --width 384 --height 384 --output output/cubes
+```
+
+### 候補の指定とエラー
+
+- `--param` は `main` の `Float` または `Int` 引数を 1 つ選びます。`--values` に数値を 1〜16 個列挙します。単位なしなら言語の内部単位（長さは m、角度は rad）です。`mm`、`cm`、`deg` の接尾辞や `'mm(-10),mm(0),mm(10)'` も使えます。`Int` の値は ±(2⁵³−1) 以内の整数に限ります。後続のデフォルト式は上書き後の値を使います。
+- `--reference` には `references()` の名前、`--camera` には `current`、`front`、`right`、`top` をカンマ区切りで最大 4 視点指定できます。視点を省略するとセッションでは現在のカメラ、単独実行では通常の `render` と同じ初期カメラを使います。撮影範囲は候補ごとに合わせ直しません。1 枚 16 メガピクセル、合計 128 メガピクセルまでです。
+- 接続先が 1 つならファイル名を省略できます。`--standalone` とファイル名を指定すると常に単独実行します。セッションでは `session` と `revision`、単独実行では `sourceSHA256` で入力の版を識別します。
+- 失敗した案は `error` と空の `images` を返し、後の案も処理します。1 案以上成功すれば終了コードは 0 です。全案失敗時は診断一覧を返し、一覧 PNG を作らず 1 で終了します。通常の評価が失敗している版や不明な引数・視点では比較を開始しません。
+- 候補の値は今回の要求だけに適用します。ファイル、通常表示、カメラを変更せず、自動採用もしません。採用する値は Codex がソースに反映します。
+
 ## 起動中のビューワーから画像を取得する
 
 `make view MODEL=examples/scout.qr` で開いたまま、Codex または別のターミナルから実行します。
@@ -250,6 +285,6 @@ make test-live
 
 Rust のコアは `cargo test --locked -p quarry-core` だけで検証できます。`make test` は Rust と Swift の両方を検証します。Metal デバイスを取得できない環境では GPU のテストだけをスキップします。
 
-`make test-live` は macOS のデスクトップで一時的にビューワーを起動し、別プロセスの CLI から保存直後の版と PNG の画素、型や Selection のエラー、参考画像の差し替え、毛先の移動と投影失敗、修正後の復帰を検査します。
+`make test-live` は macOS のデスクトップで一時的にビューワーを起動し、別プロセスの CLI から保存直後の版と PNG の画素、型や Selection のエラー、参考画像の差し替え、毛先の移動と投影失敗、修正後の復帰を検査します。候補比較では単独撮影との一致、途中の失敗、ソース・通常表示の維持を確認します。
 
 実装の分担、メモリの所有権、保存時の動作は[アーキテクチャ](docs/architecture.md)を参照してください。

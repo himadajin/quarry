@@ -70,3 +70,9 @@ local/lily-fringe.qr:
 
 fringe-lily: build local/lily.glb local/lily-fringe.qr
 	.build/$(CONFIG)/quarry view local/lily-fringe.qr --reference front --frame-mm 0,1460,0,350 --opacity 0
+
+.PHONY: variants
+variants: build
+	.build/$(CONFIG)/quarry variants examples/lily-fringe.qr --param tipDepth --values -10mm,0mm,+10mm \
+		--reference front,left --frame-mm -18,1477,62,242 --width 768 --height 768 \
+		--contour --opacity 0.55 --output output/lily-variants

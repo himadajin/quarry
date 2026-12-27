@@ -6,6 +6,15 @@
 
 `main` の引数で外部から変更できる調整値を宣言します。通常の評価ではデフォルト値を使います。Codex が複数案を比較する間は CLI から値を一時的に上書きし、採用した値だけをソースに反映します。新しい言語キーワードは追加しません。
 
+M10 で使えるのは [`quarry variants`](../README.md#複数案を同じ視点で比較する) です。`Float` と `Int` のうち 1 引数を指定します。例えば以下は [plain-face.qr](../examples/plain-face.qr) の頬の膨らみだけを変え、顎やマスクの設定を維持します。
+
+```sh
+.build/release/quarry variants examples/plain-face.qr --param cheek --values 0mm,2.5mm,5mm \
+  --camera front,right --frame-mm 0,1415,0,258 --width 512 --height 512
+```
+
+以下の構造体や `params`、`preview` は今後の設計例です。
+
 ```rust
 fn main(
     shape: FaceShape = default_shape(),

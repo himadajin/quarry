@@ -45,6 +45,14 @@ public final class Model: Sendable {
   public var vertexCount: Int { mesh.vertex_count }
   public var editVertexCount: Int { mesh.edit_count }
   public var triangleCount: Int { mesh.index_count / 3 }
+  public var evaluatedNodes: Int { mesh.evaluated_nodes }
+  public var reusedProjections: Int { mesh.reused_projections }
+
+  public var strandEnd: SIMD3<Float>? {
+    guard mesh.has_strand_end else { return nil }
+    let p = mesh.strand_end
+    return SIMD3(p.0, p.1, p.2)
+  }
 
   public var imported: Bool { geometry.imported }
   public func sharesGeometry(with other: Model) -> Bool { geometry === other.geometry }
@@ -93,6 +101,11 @@ public final class Model: Sendable {
       }
       return try Reference(raw, assets: assets)
     }
+  }
+
+  init(variant handle: OpaquePointer?, imported: Bool, references: [Reference]) throws {
+    geometry = Geometry(try Self.validated(handle), imported: imported)
+    self.references = references
   }
 
   private static func compile(_ data: Data, evaluate: Bool, assets: Assets?) throws -> OpaquePointer

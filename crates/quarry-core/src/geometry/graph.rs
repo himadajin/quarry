@@ -1,21 +1,25 @@
 //! Mesh, Curve and Selection handles point into the same append-only DAG. Evaluate
 //! reachable nodes in insertion order and release values after their last use.
-use super::{Curve, Edit, Mesh, Primitive, RenderMesh, Resolver, Selection, Selector, V3};
+use super::{
+    Curve, Edit, Mesh, Primitive, RenderMesh, Resolver, Selection, Selector, V3,
+    projection::Projection,
+};
 use crate::{Location, Reference, Result};
 use std::{collections::HashMap, sync::Arc};
 
 pub(crate) type NodeId = usize;
 
+#[derive(Clone, PartialEq)]
 pub(crate) enum Node {
     Asset(Arc<str>),
     Source(Primitive),
     Curve(Arc<[V3]>, Option<V3>),
-    ProjectCurve {
+    Project {
         reference: Arc<Reference>,
         surface: NodeId,
         pixels: Arc<[[f32; 2]]>,
-        offsets: Option<Arc<[f64]>>,
     },
+    ProjectedCurve(NodeId, Option<Arc<[f64]>>),
     Strand {
         path: NodeId,
         widths: Arc<[f64]>,
@@ -36,7 +40,8 @@ impl Node {
     fn visit_inputs(&self, mut visit: impl FnMut(NodeId)) {
         match *self {
             Self::Source(_) | Self::Asset(_) | Self::Curve(..) => {}
-            Self::ProjectCurve { surface: m, .. }
+            Self::Project { surface: m, .. }
+            | Self::ProjectedCurve(m, _)
             | Self::Strand { path: m, .. }
             | Self::Translate(m, _)
             | Self::Rotate(m, _, _)
@@ -55,6 +60,7 @@ impl Node {
 #[derive(Clone)]
 enum Value {
     Mesh(Mesh),
+    Projection(Arc<Projection>),
     Curve(Arc<Curve>),
     Selection(Selection),
 }
@@ -78,6 +84,42 @@ impl Value {
 #[derive(Default)]
 pub(crate) struct Graph(Vec<(Node, Location)>);
 
+/// One prior graph per batch. A matching slot alone is insufficient: its
+/// operation, arguments and *all* upstream dependencies must be unchanged.
+/// Only small ray-hit results survive, never every candidate's geometry.
+#[derive(Default)]
+pub(crate) struct BatchCache {
+    previous: Vec<Node>,
+    projections: HashMap<NodeId, Arc<Projection>>,
+    pub reused: usize,
+    pub evaluated: usize,
+}
+
+impl BatchCache {
+    fn prepare(&mut self, graph: &Graph) {
+        self.reused = 0;
+        self.evaluated = 0;
+        if !graph
+            .0
+            .iter()
+            .any(|(node, _)| matches!(node, Node::Project { .. }))
+        {
+            self.previous.clear();
+            self.projections.clear();
+            return;
+        }
+        let mut same = Vec::with_capacity(graph.0.len());
+        for (id, (node, _)) in graph.0.iter().enumerate() {
+            let mut matched = self.previous.get(id) == Some(node);
+            node.visit_inputs(|input| matched &= same[input]);
+            same.push(matched);
+        }
+        self.projections
+            .retain(|&id, _| same.get(id) == Some(&true));
+        self.previous = graph.0.iter().map(|(n, _)| n.clone()).collect();
+    }
+}
+
 impl Graph {
     pub fn push(&mut self, node: Node, at: Location) -> NodeId {
         let id = self.0.len();
@@ -90,25 +132,39 @@ impl Graph {
         roots: &[NodeId],
         at: Location,
         load: &mut Resolver<'_>,
+        mut cache: Option<&mut BatchCache>,
     ) -> Result<RenderMesh> {
         if roots.is_empty() {
             return Err(at.error("main returned an empty geometry list"));
         }
         let mut uses = vec![0usize; self.0.len()];
+        let mut values: Vec<Option<Value>> = vec![None; self.0.len()];
+        if let Some(cache) = &mut cache {
+            cache.prepare(&self);
+        }
         for &root in roots {
             uses[root] += 1;
         }
         for (id, (node, _)) in self.0.iter().enumerate().rev() {
             if uses[id] != 0 {
+                if let Some(cache) = &mut cache
+                    && let Some(hits) = cache.projections.get(&id)
+                {
+                    values[id] = Some(Value::Projection(hits.clone()));
+                    cache.reused += 1;
+                    continue; // no demand for a helper mesh used only by this projection
+                }
                 node.visit_inputs(|input| uses[input] += 1);
             }
         }
 
-        let mut values: Vec<Option<Value>> = vec![None; self.0.len()];
         let mut assets = HashMap::new();
         for (id, (node, loc)) in self.0.into_iter().enumerate() {
-            if uses[id] == 0 {
+            if uses[id] == 0 || values[id].is_some() {
                 continue;
+            }
+            if let Some(cache) = &mut cache {
+                cache.evaluated += 1;
             }
             let mut take = |i: NodeId| {
                 uses[i] -= 1;
@@ -126,16 +182,23 @@ impl Graph {
                 Node::Curve(points, normal) => {
                     Value::Curve(Arc::new(Curve::new(&points, normal, loc)?))
                 }
-                Node::ProjectCurve {
+                Node::Project {
                     reference,
                     surface,
                     pixels,
-                    offsets,
                 } => {
                     let mesh = take(surface).mesh();
-                    let curve =
-                        Curve::project(&reference, &mesh, &pixels, offsets.as_deref(), loc)?;
-                    Value::Curve(Arc::new(curve))
+                    let hits = Arc::new(Projection::cast(reference, &mesh, pixels, loc)?);
+                    if let Some(cache) = &mut cache {
+                        cache.projections.insert(id, hits.clone());
+                    }
+                    Value::Projection(hits)
+                }
+                Node::ProjectedCurve(input, offsets) => {
+                    let Value::Projection(hits) = take(input) else {
+                        unreachable!("checked projection input")
+                    };
+                    Value::Curve(Arc::new(hits.curve(offsets.as_deref(), loc)?))
                 }
                 Node::Strand {
                     path,

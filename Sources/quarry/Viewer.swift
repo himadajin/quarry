@@ -116,19 +116,31 @@ import UniformTypeIdentifiers
     let next = LiveSource(file: file) { [weak self] update in
       self?.publish(update, file: file)
     }
-    let server = try SessionServer(info: info) { [weak self, weak next] request in
+    let compare: SessionServer.Compare = { [weak self, weak next] request in
+      var reply = VariantReply(info)
+      do {
+        guard let self, let next else { throw Diagnostic("Session closed") }
+        let revision = try await next.refresh()
+        reply.revision = revision
+        reply.displayedRevision = self.displayedRevision
+        try self.checkRevision(next, revision)
+        let scene = try self.viewport.captureScene()
+        let id = UUID()
+        _ = try await scene.compare(request, in: Session.runDirectory(id), live: reply)
+        reply.run = id
+      } catch {
+        reply.error = (error as? Diagnostic)?.description ?? error.localizedDescription
+      }
+      return reply
+    }
+    let server = try SessionServer(info: info, compare: compare) { [weak self, weak next] request in
       var response = LookResponse(info)
       do {
         guard let self, let next else { throw Diagnostic("Session closed") }
         let revision = try await next.refresh()
-        guard self.source === next, next.revision == revision else {
-          throw Diagnostic("Session changed during capture")
-        }
         response.revision = revision
         response.displayedRevision = self.displayedRevision
-        guard revision == self.displayedRevision else {
-          throw Diagnostic(self.lastFailure ?? "No model for this revision")
-        }
+        try self.checkRevision(next, revision)
         try await self.viewport.capture(request, response: &response)
       } catch {
         response.error = (error as? Diagnostic)?.description ?? error.localizedDescription
@@ -150,6 +162,15 @@ import UniformTypeIdentifiers
     window.representedURL = file
     next.start()
     log("Session \(info.session) for \(info.file)")
+  }
+
+  private func checkRevision(_ document: LiveSource, _ revision: Int) throws {
+    guard source === document, document.revision == revision else {
+      throw Diagnostic("Session changed during capture")
+    }
+    guard revision == displayedRevision else {
+      throw Diagnostic(lastFailure ?? "No model for this revision")
+    }
   }
 
   func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { true }
