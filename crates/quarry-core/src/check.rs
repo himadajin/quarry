@@ -14,6 +14,7 @@ pub(crate) enum Type {
     Color,
     Mesh,
     Meshes,
+    Selection,
 }
 
 impl Type {
@@ -25,6 +26,7 @@ impl Type {
             "Vec3" => Ok(Self::Vec3),
             "Color" => Ok(Self::Color),
             "Mesh" => Ok(Self::Mesh),
+            "Selection" => Ok(Self::Selection),
             "[Mesh]" => Ok(Self::Meshes),
             _ => Err(t.at.error(format!("unknown type '{}'", t.text))),
         }
@@ -73,6 +75,7 @@ pub(crate) enum Op {
     Local(usize),
     ToFloat(Box<Expr>),
     Negate(Box<Expr>),
+    Invert(Box<Expr>),
     Binary(char, Box<Expr>, Box<Expr>),
     Call(usize, Vec<Option<Expr>>),
     Builtin(Builtin, Vec<Expr>),
@@ -82,6 +85,14 @@ pub(crate) enum Op {
 #[derive(Debug, Clone, Copy)]
 pub(crate) enum Builtin {
     LoadMesh,
+    SelectPart,
+    SelectMaterial,
+    SelectSphere,
+    SelectEllipsoid,
+    Move,
+    Scale,
+    Inflate,
+    Highlight,
     Millimeters,
     Centimeters,
     Degrees,
@@ -190,6 +201,73 @@ fn builtins<'a>() -> Signatures<'a> {
         Mesh,
     );
     add("paint", Paint, &[("mesh", Mesh), ("color", Color)], Mesh);
+    add(
+        "select_part",
+        SelectPart,
+        &[("mesh", Mesh), ("name", String)],
+        Selection,
+    );
+    add(
+        "select_material",
+        SelectMaterial,
+        &[("mesh", Mesh), ("name", String)],
+        Selection,
+    );
+    add(
+        "select_sphere",
+        SelectSphere,
+        &[
+            ("mesh", Mesh),
+            ("center", Vec3),
+            ("radius", Float),
+            ("core", Float),
+        ],
+        Selection,
+    );
+    add(
+        "select_ellipsoid",
+        SelectEllipsoid,
+        &[
+            ("mesh", Mesh),
+            ("center", Vec3),
+            ("radii", Vec3),
+            ("core", Float),
+        ],
+        Selection,
+    );
+    add(
+        "move",
+        Move,
+        &[("mesh", Mesh), ("selection", Selection), ("offset", Vec3)],
+        Mesh,
+    );
+    add(
+        "scale",
+        Scale,
+        &[
+            ("mesh", Mesh),
+            ("selection", Selection),
+            ("factors", Vec3),
+            ("pivot", Vec3),
+        ],
+        Mesh,
+    );
+    add(
+        "inflate",
+        Inflate,
+        &[("mesh", Mesh), ("selection", Selection), ("amount", Float)],
+        Mesh,
+    );
+    add(
+        "highlight",
+        Highlight,
+        &[("mesh", Mesh), ("selection", Selection), ("color", Color)],
+        Mesh,
+    );
+    // The only optional native argument is the trailing core fraction.
+    for name in ["select_sphere", "select_ellipsoid"] {
+        map.get_mut(name).unwrap().params[3].optional = true;
+    }
     map
 }
 
@@ -336,7 +414,11 @@ impl<'a> Scope<'_, 'a> {
                     .ok_or_else(|| at.error(format!("unknown binding '{text}'")))?;
                 (ty, Op::Local(slot))
             }
-            Kind::Negate(x) => {
+            Kind::Unary(x) if text == "!" => {
+                let region = self.expr(x)?.expect(Type::Selection)?;
+                (Type::Selection, Op::Invert(Box::new(region)))
+            }
+            Kind::Unary(x) => {
                 let x = self.expr(x)?;
                 if !x.ty.numeric() {
                     return Err(at.error("negation requires a number"));
@@ -346,20 +428,36 @@ impl<'a> Scope<'_, 'a> {
             Kind::Binary(l, r) => {
                 let l = self.expr(l)?;
                 let r = self.expr(r)?;
-                if !l.ty.numeric() || !r.ty.numeric() {
-                    return Err(at.error(format!("cannot apply '{text}' to {} and {}", l.ty, r.ty)));
-                }
-                let ty = if text == "/" || l.ty == Type::Float || r.ty == Type::Float {
-                    Type::Float
-                } else {
-                    Type::Int
+                let (ty, left, right) = match (l.ty, text, r.ty) {
+                    (Type::Selection, "|" | "&" | "*" | "-", Type::Selection) => {
+                        (Type::Selection, l, r)
+                    }
+                    (Type::Selection, "*", k) if k.numeric() => {
+                        (Type::Selection, l, r.expect(Type::Float)?)
+                    }
+                    (k, "*", Type::Selection) if k.numeric() => {
+                        (Type::Selection, l.expect(Type::Float)?, r)
+                    }
+                    (a, "+" | "-" | "*" | "/", b) if a.numeric() && b.numeric() => {
+                        let ty = if text == "/" || a == Type::Float || b == Type::Float {
+                            Type::Float
+                        } else {
+                            Type::Int
+                        };
+                        (ty, l.expect(ty)?, r.expect(ty)?)
+                    }
+                    _ => {
+                        return Err(
+                            at.error(format!("cannot apply '{text}' to {} and {}", l.ty, r.ty))
+                        );
+                    }
                 };
                 (
                     ty,
                     Op::Binary(
                         text.chars().next().unwrap(),
-                        Box::new(l.expect(ty)?),
-                        Box::new(r.expect(ty)?),
+                        Box::new(left),
+                        Box::new(right),
                     ),
                 )
             }

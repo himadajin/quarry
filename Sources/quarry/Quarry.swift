@@ -6,11 +6,11 @@ import QuarryMetal
 enum Quarry {
   static let usage = """
     Usage:
-      quarry view FILE.{qr,glb}
+      quarry view FILE.{qr,glb} [--frame-mm X,Y,Z,HEIGHT]
       quarry check FILE.{qr,glb}
       quarry sessions
-      quarry look [FILE.{qr,glb}] [--camera current|front|right|top] [--width N] [--height N] [--output FILE.png]
-      quarry render FILE.{qr,glb} --output FILE.png [--width N] [--height N]
+      quarry look [FILE.{qr,glb}] [--frame-mm X,Y,Z,HEIGHT] [--camera current|front|right|top] [--width N] [--height N] [--output FILE.png]
+      quarry render FILE.{qr,glb} --output FILE.png [--frame-mm X,Y,Z,HEIGHT] [--width N] [--height N]
     """
 
   @MainActor static func main() {
@@ -50,11 +50,14 @@ enum Quarry {
       switch args[0] {
       case "view" where args.count == 2:
         try Viewer.run(file: file)
+      case "view" where args.count == 4 && args[2] == "--frame-mm":
+        try Viewer.run(file: file, frame: DetailFrame(args[3]))
       case "check" where args.count == 2:
         if file.pathExtension.lowercased() == "glb" {
           let model = try Model(read(), file: file)
+          let size = model.bounds.size * 1000
           print(
-            "\(file.path): OK  \(model.vertexCount) vertices  \(model.triangleCount) triangles  \(model.bounds.size * 1000) mm"
+            "\(file.path): OK  \(model.editVertexCount) edit vertices  \(model.vertexCount) draw vertices  \(model.triangleCount) triangles  \(size.x) × \(size.y) × \(size.z) mm"
           )
           return
         }
@@ -62,6 +65,7 @@ enum Quarry {
         print("\(file.path): OK")
       case "render":
         var output: URL?
+        var frame: DetailFrame?
         var width = 1024
         var height = 768
         var options = args.dropFirst(2).makeIterator()
@@ -69,6 +73,7 @@ enum Quarry {
           guard let value = options.next() else { throw Diagnostic(usage) }
           switch flag {
           case "--output": output = URL(fileURLWithPath: value).standardizedFileURL
+          case "--frame-mm": frame = try DetailFrame(value)
           case "--width": width = Int(value) ?? 0
           case "--height": height = Int(value) ?? 0
           default: throw Diagnostic(usage)
@@ -83,7 +88,13 @@ enum Quarry {
         let renderer = try Renderer()
         let mesh = try DrawMesh(model: model, device: renderer.device)
         var camera = Camera()
-        camera.frame(mesh.bounds, aspect: Float(width) / Float(max(height, 1)), padding: 1.08)
+        if let frame {
+          camera.yaw = 0
+          camera.pitch = 0
+          camera.frameDetail(frame)
+        } else {
+          camera.frame(mesh.bounds, aspect: Float(width) / Float(max(height, 1)), padding: 1.08)
+        }
         let image = try renderer.capture(mesh, camera: camera, width: width, height: height)
         try Renderer.savePNG(image, to: output)
         print("\(output.path)  \(width)×\(height)  \(model.triangleCount) triangles")

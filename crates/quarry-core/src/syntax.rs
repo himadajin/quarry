@@ -36,7 +36,7 @@ pub(crate) struct Expr<'a> {
 
 pub(crate) enum Kind<'a> {
     Atom,
-    Negate(Box<Expr<'a>>),
+    Unary(Box<Expr<'a>>),
     Binary(Box<Expr<'a>>, Box<Expr<'a>>),
     Call(Vec<Arg<'a>>),
     List(Vec<Expr<'a>>),
@@ -91,7 +91,7 @@ fn lex(source: &str) -> Result<Vec<Token<'_>>> {
                 }
                 b'-' if rest.starts_with("->") => 2,
                 b'(' | b')' | b'{' | b'}' | b'[' | b']' | b':' | b',' | b'=' | b'.' | b'+'
-                | b'-' | b'*' | b'/' | b';' => 1,
+                | b'-' | b'*' | b'/' | b';' | b'!' | b'|' | b'&' => 1,
                 _ => {
                     return Err(at.error(format!(
                         "unexpected character {:?}",
@@ -247,12 +247,12 @@ impl<'a> Parser<'a> {
         if depth >= MAX_DEPTH {
             return Err(t.at.error("expression nesting limit exceeded"));
         }
-        let mut lhs = if self.eat("-") {
-            let x = self.expr(3, depth + 1)?;
+        let mut lhs = if self.eat("-") || self.eat("!") {
+            let x = self.expr(5, depth + 1)?;
             Expr {
                 token: t,
                 height: 1 + x.height,
-                kind: Kind::Negate(Box::new(x)),
+                kind: Kind::Unary(Box::new(x)),
             }
         } else if self.eat("(") {
             let inner = self.expr(0, depth + 1)?;
@@ -306,8 +306,10 @@ impl<'a> Parser<'a> {
                 continue;
             }
             let prec = match op.text {
-                "+" | "-" => 1,
-                "*" | "/" => 2,
+                "|" => 1,
+                "&" => 2,
+                "+" | "-" => 3,
+                "*" | "/" => 4,
                 _ => break,
             };
             if prec < min_prec {

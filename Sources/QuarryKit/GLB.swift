@@ -11,6 +11,12 @@ struct GLB {
     let vertices: Range<Int>
     let indices: Range<Int>
   }
+  private struct Point: Hashable {
+    let accessor: Int
+    let index: Int
+  }
+  private(set) var drawToEdit: [UInt32] = []
+  private var editCount: UInt32 = 0
   private(set) var vertices: [QrVertex] = []
   private(set) var indices: [UInt32] = []
   private(set) var parts: [Part] = []
@@ -55,10 +61,30 @@ struct GLB {
         if let index = node.mesh {
           guard node.skin == nil else { throw Diagnostic("Bake skinned meshes before previewing") }
           let mesh = try doc.meshes.item(index, "mesh")
+          // One index space per node. Keep author IDs in order even when
+          // primitives split across materials or the exporter reorders vertices.
+          let first = vertices.count
+          let exported = mesh.primitives.first?.attributes["_QUARRY_VERTEX"] != nil
+          var points: [Point: UInt32] = [:]
           for primitive in mesh.primitives {
+            guard (primitive.attributes["_QUARRY_VERTEX"] != nil) == exported else {
+              throw Diagnostic("Inconsistent _QUARRY_VERTEX attributes in mesh")
+            }
             try append(
               primitive, named: node.name ?? mesh.name ?? "Node \(id)",
-              world: world, doc: doc, bytes: binary)
+              world: world, doc: doc, bytes: binary, points: &points)
+          }
+          if exported {
+            let ids = Set(drawToEdit[first...])
+            // Dense IDs need only an offset. Compact sparse IDs without
+            // allocating storage proportional to an untrusted maximum ID.
+            if let last = ids.max(), last >= ids.count {
+              let compact = Dictionary(
+                uniqueKeysWithValues: ids.sorted().enumerated().map { ($1, UInt32($0)) })
+              for i in first..<vertices.count { drawToEdit[i] = compact[drawToEdit[i]]! }
+            }
+            for i in first..<vertices.count { drawToEdit[i] += editCount }
+            editCount += UInt32(ids.count)
           }
         }
         for child in node.children ?? [] { try visit(child, world, depth + 1) }
@@ -71,7 +97,7 @@ struct GLB {
   private mutating func append(
     _ primitive: Document.Primitive, named name: String,
     world: simd_float4x4, doc: Document,
-    bytes: UnsafeRawBufferPointer
+    bytes: UnsafeRawBufferPointer, points: inout [Point: UInt32]
   ) throws {
     guard primitive.mode ?? 4 == 4, let position = primitive.attributes["POSITION"] else {
       throw Diagnostic("Expected triangle primitives with POSITION")
@@ -79,6 +105,12 @@ struct GLB {
     let pos = try doc.stream(position, vector: true)
     let normal = try primitive.attributes["NORMAL"].map { try doc.stream($0, vector: true) }
     let index = try primitive.indices.map { try doc.stream($0, vector: false) }
+    let identity = try primitive.attributes["_QUARRY_VERTEX"].map {
+      try doc.stream($0, vector: false, identity: true)
+    }
+    guard identity == nil || identity?.count == pos.count else {
+      throw Diagnostic("Invalid _QUARRY_VERTEX count")
+    }
     let count = index?.count ?? pos.count
     guard count.isMultiple(of: 3), normal == nil || normal?.count == pos.count,
       pos.count <= 1_000_000, count <= 6_000_000 - indices.count,
@@ -115,9 +147,30 @@ struct GLB {
       return QrVertex(
         position: (p.x, p.y, p.z), normal: (v.x, v.y, v.z), color: (rgb[0], rgb[1], rgb[2]))
     }
+    func emit(_ i: Int, _ v: QrVertex) throws {
+      if let identity {
+        let value = Float(bitPattern: bytes.word(identity.start + i * identity.stride))
+        guard let id = UInt32(exactly: value), id < 1 << 24 else {
+          throw Diagnostic("Invalid _QUARRY_VERTEX point ID")
+        }
+        drawToEdit.append(id)
+      } else {
+        // Without IDs only a shared position accessor and index establish
+        // correspondence. Coincident positions can be unrelated surfaces.
+        let key = Point(accessor: position, index: i)
+        if let existing = points[key] {
+          drawToEdit.append(existing)
+        } else {
+          points[key] = editCount
+          drawToEdit.append(editCount)
+          editCount += 1
+        }
+      }
+      vertices.append(v)
+    }
     if let normal {
       for i in 0..<pos.count {
-        vertices.append(try vertex(point(i), normals * normal.vector(bytes, i)))
+        try emit(i, vertex(point(i), normals * normal.vector(bytes, i)))
       }
     }
     func corner(_ i: Int) throws -> Int {
@@ -139,9 +192,9 @@ struct GLB {
         let r = try point(c)
         let n = cross(q - p, r - p)
         if n == .zero { continue }
-        for x in [p, q, r] {
+        for (id, x) in [(a, p), (b, q), (c, r)] {
           indices.append(UInt32(vertices.count))
-          vertices.append(try vertex(x, n))
+          try emit(id, vertex(x, n))
         }
       }
     }
@@ -265,11 +318,15 @@ private struct Document: Decodable {
   let bufferViews: [View]
   let accessors: [Accessor]
 
-  func stream(_ id: Int, vector: Bool) throws -> Stream {
+  func stream(_ id: Int, vector: Bool, identity: Bool = false) throws -> Stream {
     let a = try accessors.item(id, "accessor")
     let v = try bufferViews.item(a.bufferView, "bufferView")
     let size: Int
+    if identity && (a.type != "SCALAR" || a.componentType != 5126) {
+      throw Diagnostic("Expected Float32 _QUARRY_VERTEX point IDs")
+    }
     switch (vector, a.type, a.componentType) {
+    case (false, "SCALAR", 5126) where identity: size = 4
     case (true, "VEC3", 5126): size = 12
     case (false, "SCALAR", 5121): size = 1
     case (false, "SCALAR", 5123): size = 2

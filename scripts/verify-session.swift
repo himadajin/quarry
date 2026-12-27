@@ -36,6 +36,7 @@ struct Result: Decodable {
   let displayedRevision: Int
   let image: String?
   let error: String?
+  let frameMM: [Float]?
 }
 
 func verify() throws {
@@ -71,13 +72,16 @@ func verify() throws {
   }
   guard let active else { throw Failure("Viewer did not register a session") }
 
-  func look(_ revision: Int, expectedChannel: Int?, camera: String = "current") throws {
+  func look(
+    _ revision: Int, expectedChannel: Int?, camera: String = "current",
+    detail: Bool = false, diagnostic: String = "expected Mesh"
+  ) throws {
     let start = Date()
     let bytes = try run(
       [
         "look", file.path, "--camera", camera, "--width", "320",
         "--height", "240", "--output", image.path,
-      ],
+      ] + (detail ? ["--frame-mm", "0,0,0,120"] : []),
       status: expectedChannel == nil ? 1 : 0)
     let reply = try JSONDecoder().decode(Result.self, from: bytes)
     guard reply.session == active.session, reply.revision == revision else {
@@ -85,13 +89,14 @@ func verify() throws {
     }
     guard let channel = expectedChannel else {
       guard reply.image == nil, reply.displayedRevision == revision - 1,
-        reply.error?.contains("expected Mesh") == true
+        reply.error?.contains(diagnostic) == true
       else {
         throw Failure("Failed revision returned a stale image or wrong diagnostic")
       }
       print("r\(revision) diagnostic, no image")
       return
     }
+    if detail && reply.frameMM != [0, 0, 0, 120] { throw Failure("Wrong capture frame") }
     guard reply.error == nil, reply.displayedRevision == revision, reply.image == image.path,
       let source = CGImageSourceCreateWithURL(image as CFURL, nil),
       let decoded = CGImageSourceCreateImageAtIndex(source, 0, nil),
@@ -133,6 +138,24 @@ func verify() throws {
     try save(i.isMultiple(of: 2) ? "1,0,0" : "0,0,1")
     try look(5 + i, expectedChannel: i.isMultiple(of: 2) ? 0 : 2)
   }
+
+  let selection = """
+    fn main() -> Mesh {
+        let base: Mesh = sphere(mm(50)).paint(Color(0,0,1))
+        let cap: Selection = base.select_sphere(Vec3(0,0,mm(50)),mm(30),core:0.5)
+        base.inflate(cap,mm(2)).highlight(cap, Color(1,0,0))
+    }
+    """
+  try Data(selection.utf8).write(to: file, options: .atomic)
+  try look(11, expectedChannel: 0, camera: "front", detail: true)
+  let shown = try Data(contentsOf: image)
+  let wrong = selection.replacingOccurrences(of: "base.inflate", with: "sphere(mm(50)).inflate")
+  try Data(wrong.utf8).write(to: file, options: .atomic)
+  try look(12, expectedChannel: nil, diagnostic: "selection topology mismatch")
+  guard try Data(contentsOf: image) == shown else { throw Failure("Stale selection output") }
+  try Data(selection.utf8).write(to: file, options: .atomic)
+  try look(13, expectedChannel: 0, camera: "front", detail: true)
+  guard try Data(contentsOf: image) == shown else { throw Failure("Non-deterministic deformation") }
 }
 
 do { try verify() } catch {

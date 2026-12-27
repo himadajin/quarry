@@ -47,6 +47,31 @@ final class CameraTests: XCTestCase {
     XCTAssertEqual(camera.distance, distance)
   }
 
+  func testFixedDetailFrame() throws {
+    let detail = try DetailFrame("0,1415,0,258")
+    let json = try JSONEncoder().encode(detail)
+    let restored = try JSONDecoder().decode(DetailFrame.self, from: json)
+    XCTAssertEqual(restored, detail)
+    var camera = Camera()
+    camera.yaw = 0
+    camera.pitch = 0
+    camera.frameDetail(restored)
+    XCTAssertTrue(camera.orthographic)
+    let body = Bounds(minimum: [-0.7, 0, -0.2], maximum: [0.7, 1.54, 0.2])
+    let matrix = camera.viewProjection(aspect: 1, bounds: body)
+    let center = matrix * SIMD4<Float>(0, 1.415, 0, 1)
+    let top = matrix * SIMD4<Float>(0, 1.544, 0.1, 1)
+    XCTAssertEqual(center.y, 0, accuracy: 1e-5)
+    XCTAssertEqual(top.y, 1, accuracy: 1e-5)
+
+    camera.frameDetail(try DetailFrame("0,1415,0,40"))
+    let close = camera.viewProjection(aspect: 1, bounds: body) * SIMD4<Float>(0, 1.415, 0.1, 1)
+    XCTAssertTrue((0...1).contains(close.z))
+    for bad in ["0,1,2", "0,,0,10", "0,1,2,0", "NaN,0,0,100", "0,0,0,inf"] {
+      XCTAssertThrowsError(try DetailFrame(bad))
+    }
+  }
+
   func testOrthoScreenPositionDoesNotDependOnDepth() {
     var camera = Camera()
     camera.yaw = 0

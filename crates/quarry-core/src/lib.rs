@@ -5,10 +5,12 @@ mod check;
 mod eval;
 mod geometry;
 mod syntax;
+mod topology;
 
 pub use check::Program;
 pub use geometry::{RenderMesh, Vertex};
 use std::fmt;
+pub use topology::MeshPart;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Location {

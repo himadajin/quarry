@@ -1,5 +1,5 @@
 //! The only unsafe code in the core pipeline. Paired with Sources/CQuarry/quarry.h.
-use quarry_core::{RenderMesh, Vertex};
+use quarry_core::{MeshPart, RenderMesh, Vertex};
 use std::ffi::c_void;
 use std::ffi::{CString, c_char};
 use std::ptr;
@@ -18,6 +18,8 @@ pub struct QrMesh {
     indices: *const u32,
     vertex_count: usize,
     index_count: usize,
+    draw_to_edit: *const u32,
+    edit_count: usize,
     minimum: [f32; 3],
     maximum: [f32; 3],
 }
@@ -72,32 +74,76 @@ pub unsafe extern "C" fn qr_compile(
     owned(result)
 }
 
+#[repr(C)]
+pub struct QrPart {
+    first: usize,
+    count: usize,
+    name_length: usize,
+    material_length: usize,
+}
+
+fn decode_parts(parts: &[QrPart], mut labels: &[u8]) -> Result<Vec<MeshPart>, String> {
+    let mut result = Vec::with_capacity(parts.len());
+    for part in parts {
+        let mut read = |length| -> Result<String, String> {
+            let (bytes, tail) = labels
+                .split_at_checked(length)
+                .ok_or("truncated part name")?;
+            labels = tail;
+            String::from_utf8(bytes.to_owned()).map_err(|_| "invalid part name".into())
+        };
+        let name = read(part.name_length)?;
+        let material = read(part.material_length)?;
+        let end = part
+            .first
+            .checked_add(part.count)
+            .ok_or("invalid part range")?;
+        result.push(MeshPart {
+            name,
+            material: (!material.is_empty()).then_some(material),
+            indices: part.first..end,
+        });
+    }
+    if !labels.is_empty() {
+        return Err("unexpected part label data".into());
+    }
+    Ok(result)
+}
+
 /// # Safety
-/// vertices and indices must be valid aligned arrays of the given lengths.
-/// Both are copied before returning. The result must be released with qr_free.
+/// Non-empty inputs must be readable, aligned arrays of the given lengths.
+/// vertices and draw_to_edit both have count elements. Inputs are copied
+/// before returning. Release the result with qr_free.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn qr_import(
     vertices: *const Vertex,
     count: usize,
     indices: *const u32,
     length: usize,
+    draw_to_edit: *const u32,
+    parts: *const QrPart,
+    part_count: usize,
+    labels: *const u8,
+    label_length: usize,
 ) -> *mut QrResult {
-    if count == 0
-        || count > 1_000_000
-        || length == 0
-        || length > 6_000_000
-        || !length.is_multiple_of(3)
-    {
+    if count == 0 || count > 1_000_000 || length == 0 || length > 6_000_000 {
         return owned(Err("invalid imported mesh size".into()));
     }
     let vertices = unsafe { std::slice::from_raw_parts(vertices, count) };
     let indices = unsafe { std::slice::from_raw_parts(indices, length) };
-    if indices.iter().any(|&i| i as usize >= count) {
-        return owned(Err("invalid imported index".into()));
-    }
-    owned(Ok(RenderMesh {
-        vertices: vertices.to_vec(),
-        indices: indices.to_vec(),
+    let mapping = unsafe { std::slice::from_raw_parts(draw_to_edit, count) };
+    let parts = if part_count == 0 {
+        &[]
+    } else {
+        unsafe { std::slice::from_raw_parts(parts, part_count) }
+    };
+    let labels = if label_length == 0 {
+        &[]
+    } else {
+        unsafe { std::slice::from_raw_parts(labels, label_length) }
+    };
+    owned(decode_parts(parts, labels).and_then(|parts| {
+        RenderMesh::from_import(vertices.to_vec(), indices.to_vec(), mapping.to_vec(), parts)
     }))
 }
 
@@ -144,6 +190,8 @@ pub unsafe extern "C" fn qr_mesh(result: *const QrResult) -> QrMesh {
         indices: mesh.indices.as_ptr(),
         vertex_count: mesh.vertices.len(),
         index_count: mesh.indices.len(),
+        draw_to_edit: mesh.edit_indices().as_ptr(),
+        edit_count: mesh.edit_count(),
         minimum,
         maximum,
     }

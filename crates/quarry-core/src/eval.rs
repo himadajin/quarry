@@ -1,7 +1,7 @@
 use crate::{
     Location, Result,
     check::{Builtin, Expr, Op, Program},
-    geometry::{Graph, Node, NodeId, Primitive, RenderMesh},
+    geometry::{Edit, Graph, Node, NodeId, Primitive, RenderMesh, Selector},
 };
 use std::sync::Arc;
 
@@ -12,6 +12,7 @@ enum Value {
     Float(f64),
     Triple([f32; 3]),
     Mesh(NodeId),
+    Selection(NodeId),
     Meshes(Arc<[NodeId]>),
 }
 
@@ -27,6 +28,18 @@ impl Value {
             Self::Triple(v) => *v,
             _ => unreachable!("checked Vec3 or Color parameter"),
         }
+    }
+    fn selection(&self) -> NodeId {
+        let Self::Selection(id) = self else {
+            unreachable!("checked Selection parameter")
+        };
+        *id
+    }
+    fn text(&self) -> Arc<str> {
+        let Self::Text(s) = self else {
+            unreachable!("checked String parameter")
+        };
+        s.clone()
     }
     fn mesh(&self) -> NodeId {
         match self {
@@ -110,6 +123,10 @@ impl Eval<'_> {
                 };
                 Value::Float(i as f64)
             }
+            Op::Invert(x) => {
+                let region = self.expr(x, locals, child)?.selection();
+                Value::Selection(self.graph.push(Node::Invert(region), at))
+            }
             Op::Negate(x) => match self.expr(x, locals, child)? {
                 Value::Int(i) => Value::Int(
                     i.checked_neg()
@@ -122,6 +139,13 @@ impl Eval<'_> {
                 let left = self.expr(l, locals, child)?;
                 let right = self.expr(r, locals, child)?;
                 match (left, right) {
+                    (Value::Selection(a), Value::Selection(b)) => {
+                        Value::Selection(self.graph.push(Node::Combine(a, *op, b), at))
+                    }
+                    (Value::Selection(a), Value::Float(k))
+                    | (Value::Float(k), Value::Selection(a)) => {
+                        Value::Selection(self.graph.push(Node::Gain(a, k as f32), at))
+                    }
                     (Value::Int(x), Value::Int(y)) => Value::Int(
                         match op {
                             '+' => x.checked_add(y),
@@ -168,11 +192,37 @@ impl Eval<'_> {
         use Builtin::*;
         let number = |i: usize| v[i].scalar() as f32;
         let node = match kind {
-            LoadMesh => {
-                let Value::Text(path) = &v[0] else {
-                    unreachable!()
+            LoadMesh => Node::Asset(v[0].text()),
+            SelectPart | SelectMaterial | SelectSphere | SelectEllipsoid => {
+                let selector = match kind {
+                    SelectPart => Selector::Part(v[1].text()),
+                    SelectMaterial => Selector::Material(v[1].text()),
+                    _ => Selector::Ellipsoid {
+                        center: v[1].triple(),
+                        radii: if matches!(kind, SelectSphere) {
+                            [number(2); 3]
+                        } else {
+                            v[2].triple()
+                        },
+                        core: v.get(3).map_or(0., |x| x.scalar() as f32),
+                    },
                 };
-                Node::Asset(path.clone())
+                return Ok(Value::Selection(
+                    self.graph.push(Node::Select(v[0].mesh(), selector), at),
+                ));
+            }
+            Move | Scale | Inflate | Highlight => {
+                let edit = match kind {
+                    Move => Edit::Move(v[2].triple()),
+                    Scale => Edit::Scale {
+                        factors: v[2].triple(),
+                        pivot: v[3].triple(),
+                    },
+                    Inflate => Edit::Inflate(number(2)),
+                    Highlight => Edit::Highlight(v[2].triple()),
+                    _ => unreachable!(),
+                };
+                Node::Edit(v[0].mesh(), v[1].selection(), edit)
             }
             Millimeters => return Ok(Value::Float(v[0].scalar() / 1000.)),
             Centimeters => return Ok(Value::Float(v[0].scalar() / 100.)),

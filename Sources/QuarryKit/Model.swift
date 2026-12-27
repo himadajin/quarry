@@ -26,6 +26,7 @@ public final class Model: @unchecked Sendable {
   private let mesh: QrMesh
   public let bounds: Bounds
   public var vertexCount: Int { mesh.vertex_count }
+  public var editVertexCount: Int { mesh.edit_count }
   public var triangleCount: Int { mesh.index_count / 3 }
 
   public let imported: Bool
@@ -42,8 +43,19 @@ public final class Model: @unchecked Sendable {
   init(_ data: Data, file: URL?, assets: Assets?) throws {
     if file?.pathExtension.lowercased() == "glb" {
       let scene = try GLB(data)
+      var labels: [UInt8] = []
+      let parts = scene.parts.map { part in
+        let material = part.material ?? ""
+        labels.append(contentsOf: part.name.utf8)
+        labels.append(contentsOf: material.utf8)
+        return QrPart(
+          first: part.indices.lowerBound, count: part.indices.count,
+          name_length: part.name.utf8.count, material_length: material.utf8.count)
+      }
       handle = try Self.validated(
-        qr_import(scene.vertices, scene.vertices.count, scene.indices, scene.indices.count))
+        qr_import(
+          scene.vertices, scene.vertices.count, scene.indices, scene.indices.count,
+          scene.drawToEdit, parts, parts.count, labels, labels.count))
       imported = true
     } else {
       handle = try Self.compile(data, evaluate: true, assets: assets)
@@ -85,6 +97,13 @@ public final class Model: @unchecked Sendable {
       throw diagnostic
     }
     return result
+  }
+
+  /// One dense edit-point index for each draw vertex. Borrowed for this call only.
+  public func withEditIndices<T>(_ body: (UnsafeBufferPointer<UInt32>) throws -> T) rethrows -> T {
+    try withExtendedLifetime(self) {
+      try body(UnsafeBufferPointer(start: mesh.draw_to_edit, count: mesh.vertex_count))
+    }
   }
 
   /// Packed Float32 position, normal and RGB triples, followed by a separate

@@ -1,13 +1,19 @@
 //! A Mesh value is an index into an append-only graph. Only draw requests
 //! tessellate primitives. Transform and paint nodes don't copy input buffers.
 use crate::{Location, Result};
-use std::collections::HashMap;
+mod deform;
+mod graph;
+mod selection;
+
+pub(crate) use deform::Edit;
+pub(crate) use graph::{Graph, Node, NodeId};
+use selection::Selection;
+pub(crate) use selection::Selector;
 use std::sync::Arc;
 
 pub(crate) type Resolver<'a> = dyn FnMut(&str) -> std::result::Result<Arc<RenderMesh>, String> + 'a;
 
-type V3 = [f32; 3];
-pub(crate) type NodeId = usize;
+pub(crate) type V3 = [f32; 3];
 
 #[repr(C)]
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -21,6 +27,7 @@ pub struct Vertex {
 pub struct RenderMesh {
     pub vertices: Vec<Vertex>,
     pub indices: Vec<u32>,
+    pub(crate) layout: crate::topology::Layout,
 }
 
 #[derive(Clone, Copy)]
@@ -30,88 +37,87 @@ pub(crate) enum Primitive {
     Cylinder(f32, f32),
 }
 
+// The source node, not the latest deformation node, identifies the topology.
+// All selections in a program are local to one graph evaluation.
+#[derive(Clone, Copy, PartialEq, Eq)]
+struct TopologyId(NodeId);
+
 #[derive(Clone)]
-pub(crate) enum Node {
-    Asset(Arc<str>),
-    Source(Primitive),
-    Translate(NodeId, V3),
-    Rotate(NodeId, usize, f32),
-    Paint(NodeId, V3),
+struct Mesh {
+    topology: TopologyId,
+    base: Arc<RenderMesh>,
+    shape: Option<Arc<Shape>>,
+    pose: Pose,
+    color: Color,
 }
 
-#[derive(Default)]
-pub(crate) struct Graph(Vec<(Node, Location)>);
+struct Shape {
+    positions: Vec<V3>, // one per edit vertex
+    normals: Vec<V3>,   // one per draw vertex
+}
 
-impl Graph {
-    pub fn push(&mut self, node: Node, at: Location) -> NodeId {
-        let id = self.0.len();
-        self.0.push((node, at));
-        id
+#[derive(Clone)]
+enum Color {
+    Original,
+    Uniform(V3),
+    PerDraw(Arc<Vec<V3>>),
+}
+
+impl Mesh {
+    fn new(id: NodeId, base: Arc<RenderMesh>) -> Self {
+        Self {
+            topology: TopologyId(id),
+            base,
+            shape: None,
+            pose: Pose::identity(),
+            color: Color::Original,
+        }
     }
 
-    pub fn render(
-        self,
-        roots: &[NodeId],
-        at: Location,
-        load: &mut Resolver<'_>,
-    ) -> Result<RenderMesh> {
-        if roots.is_empty() {
-            return Err(at.error("main returned an empty mesh list"));
+    fn position(&self, edit: usize) -> V3 {
+        let p = match &self.shape {
+            Some(shape) => shape.positions[edit],
+            None => self.base.vertices[self.base.layout.first_draw[edit] as usize].position,
+        };
+        self.pose.point(p)
+    }
+
+    fn normal(&self, draw: usize) -> V3 {
+        let n = match &self.shape {
+            Some(shape) => shape.normals[draw],
+            None => self.base.vertices[draw].normal,
+        };
+        self.pose.direction(n)
+    }
+
+    fn color(&self, draw: usize) -> V3 {
+        match &self.color {
+            Color::Original => self.base.vertices[draw].color,
+            Color::Uniform(c) => *c,
+            Color::PerDraw(c) => c[draw],
         }
-        let mut output = RenderMesh::default();
-        let mut cache = HashMap::new();
-        let mut assets = HashMap::new();
-        for &root in roots {
-            let mut id = root;
-            let mut pose = Pose::identity();
-            let mut color = None;
-            loop {
-                let (node, loc) = self.0[id].clone();
-                match node {
-                    Node::Translate(input, delta) => {
-                        pose.origin = pose.point(delta);
-                        id = input;
-                    }
-                    Node::Rotate(input, axis, angle) => {
-                        pose.rotate(axis, angle);
-                        id = input;
-                    }
-                    Node::Paint(input, tint) => {
-                        color.get_or_insert(tint);
-                        id = input;
-                    }
-                    Node::Asset(path) => {
-                        let mesh = match assets.entry(path) {
-                            std::collections::hash_map::Entry::Vacant(e) => {
-                                let mesh = load(e.key()).map_err(|message| {
-                                    loc.error(format!("{}: {message}", e.key()))
-                                })?;
-                                e.insert(mesh)
-                            }
-                            std::collections::hash_map::Entry::Occupied(e) => e.into_mut(),
-                        };
-                        output.append(mesh, pose, color, loc)?;
-                        break;
-                    }
-                    Node::Source(source) => {
-                        // One tessellation per shared source, even if poses differ.
-                        let primitive = match cache.entry(id) {
-                            std::collections::hash_map::Entry::Vacant(e) => {
-                                e.insert(source.build(loc)?)
-                            }
-                            std::collections::hash_map::Entry::Occupied(e) => e.into_mut(),
-                        };
-                        output.append(primitive, pose, color, loc)?;
-                        break;
-                    }
-                }
-            }
-        }
-        Ok(output)
     }
 }
 
-// Column vectors, with the outermost transform accumulated first.
+fn add(a: V3, b: V3) -> V3 {
+    std::array::from_fn(|i| a[i] + b[i])
+}
+fn sub(a: V3, b: V3) -> V3 {
+    std::array::from_fn(|i| a[i] - b[i])
+}
+fn mul(a: V3, k: f32) -> V3 {
+    a.map(|x| x * k)
+}
+fn dot(a: V3, b: V3) -> f32 {
+    a[0] * b[0] + a[1] * b[1] + a[2] * b[2]
+}
+fn check_point(p: V3, at: Location) -> Result<()> {
+    if p.iter().any(|x| !x.is_finite() || x.abs() > 1.0e7) {
+        return Err(at.error("position outside preview range"));
+    }
+    Ok(())
+}
+
 #[derive(Clone, Copy)]
 struct Pose {
     axes: [V3; 3],
@@ -137,21 +143,16 @@ impl Pose {
         let j = (axis + 1) % 3;
         let k = (axis + 2) % 3;
         let (sin, cos) = angle.sin_cos();
-        let a = self.axes[j];
-        let b = self.axes[k];
-        self.axes[j] = std::array::from_fn(|i| cos * a[i] + sin * b[i]);
-        self.axes[k] = std::array::from_fn(|i| cos * b[i] - sin * a[i]);
+        // In graph order a new rotation acts on the entire incoming pose.
+        for v in self.axes.iter_mut().chain([&mut self.origin]) {
+            (v[j], v[k]) = (cos * v[j] - sin * v[k], sin * v[j] + cos * v[k]);
+        }
     }
 }
 
 impl RenderMesh {
-    fn append(
-        &mut self,
-        part: &RenderMesh,
-        pose: Pose,
-        color: Option<V3>,
-        at: Location,
-    ) -> Result<()> {
+    fn append(&mut self, mesh: &Mesh, at: Location) -> Result<()> {
+        let part = &mesh.base;
         if self.vertices.len() + part.vertices.len() > 1_000_000 {
             return Err(at.error("preview exceeds one million vertices"));
         }
@@ -159,17 +160,16 @@ impl RenderMesh {
             return Err(at.error("preview exceeds two million triangles"));
         }
         let base = self.vertices.len() as u32;
-        for vertex in &part.vertices {
-            let position = pose.point(vertex.position);
-            if position.iter().any(|x| !x.is_finite() || x.abs() > 1.0e7) {
-                return Err(at.error("position outside preview range"));
-            }
+        for (draw, &edit) in part.edit_indices().iter().enumerate() {
+            let position = mesh.position(edit as usize);
+            check_point(position, at)?;
             self.vertices.push(Vertex {
                 position,
-                normal: pose.direction(vertex.normal),
-                color: color.unwrap_or(vertex.color),
+                normal: mesh.normal(draw),
+                color: mesh.color(draw),
             });
         }
+        self.layout.append(&part.layout, self.indices.len());
         self.indices.extend(part.indices.iter().map(|i| i + base));
         Ok(())
     }
@@ -185,11 +185,35 @@ impl Primitive {
         if size.iter().any(|x| !x.is_finite() || *x <= 0.) {
             return Err(at.error("dimensions must be positive finite lengths"));
         }
-        Ok(match self {
+        let mut mesh = match self {
             Self::Box(size) => RenderMesh::cuboid(size),
             Self::Sphere(r) => RenderMesh::sphere(r),
             Self::Cylinder(r, h) => RenderMesh::cylinder(r, h),
-        })
+        };
+        let mut ids: Vec<_> = (0..mesh.vertices.len() as u32).collect();
+        match self {
+            // Each box corner has three independent shading normals.
+            Self::Box(_) => {
+                for (id, v) in ids.iter_mut().zip(&mesh.vertices) {
+                    *id = v
+                        .position
+                        .iter()
+                        .fold(0, |bits, x| bits * 2 + u32::from(x.is_sign_positive()));
+                }
+            }
+            // Cap rims duplicate the two side rings. Only their centers are new.
+            Self::Cylinder(_, _) => {
+                let n = SIDES as usize;
+                for side in 0..2 {
+                    let start = 2 * n + side * (n + 1);
+                    ids.copy_within(side * n..(side + 1) * n, start);
+                    ids[start + n] = (2 * n + side) as u32;
+                }
+            }
+            Self::Sphere(_) => {}
+        }
+        mesh.set_mapping(ids).map_err(|message| at.error(message))?;
+        Ok(mesh)
     }
 }
 

@@ -18,6 +18,8 @@ typedef struct {
     const uint32_t *indices;
     size_t vertex_count;
     size_t index_count;
+    const uint32_t *draw_to_edit;
+    size_t edit_count;
     float minimum[3];
     float maximum[3];
 } QrMesh;
@@ -25,8 +27,16 @@ typedef struct {
 // Synchronous resolver. Returned handles stay owned by context until qr_compile returns.
 typedef const QrResult *(*QrLoad)(void *context, const char *path);
 QrResult *qr_compile(const uint8_t *source, size_t length, bool evaluate, void *context, QrLoad load);
+// Each part covers a range of triangle indices (first, count).
+// Labels are packed consecutively as UTF-8 node name, material name per part.
+typedef struct {
+    size_t first, count, name_length, material_length;
+} QrPart;
+
 // Copies the input arrays. Release the returned handle with qr_free.
-QrResult *qr_import(const QrVertex *vertices, size_t count, const uint32_t *indices, size_t length);
+QrResult *qr_import(const QrVertex *vertices, size_t count, const uint32_t *indices, size_t length,
+                    const uint32_t *draw_to_edit, const QrPart *parts, size_t part_count,
+                    const uint8_t *labels, size_t label_length);
 const char *qr_error(const QrResult *result);
 QrMesh qr_mesh(const QrResult *result);
 void qr_free(QrResult *result);

@@ -8,6 +8,7 @@ import QuarryMetal
   private var mesh: DrawMesh?
   private var camera = Camera()
   private var imported = false
+  private var initialFrame: DetailFrame?
   private var showGrid = true
   var onSettingsChanged: ((Bool, Bool) -> Void)?
   var onError: ((String) -> Void)?
@@ -28,7 +29,8 @@ import QuarryMetal
 
   override var acceptsFirstResponder: Bool { true }
 
-  func resetDocument() {
+  func resetDocument(frame: DetailFrame?) {
+    initialFrame = frame
     isHidden = true
     mesh = nil
     camera = Camera()
@@ -71,6 +73,7 @@ import QuarryMetal
       pose.yaw = request.camera == .right ? .pi / 2 : 0
       pose.pitch = request.camera == .top ? .pi / 2 : 0
     }
+    if let frame = request.frameMM { pose.frameDetail(frame) }
     let size = drawableSize
     guard size.width > 0, size.height > 0 else { throw Diagnostic("Viewport has no size") }
     for value in [request.width, request.height].compactMap({ $0 }) {
@@ -90,6 +93,7 @@ import QuarryMetal
       try Renderer.savePNG(image, to: url)
     }.value
     response.camera = request.camera
+    response.frameMM = request.frameMM
     response.width = width
     response.height = height
     response.image = url.path
@@ -97,7 +101,12 @@ import QuarryMetal
 
   private func resetCamera() {
     camera = Camera()
-    if imported, let mesh {
+    if let initialFrame {
+      camera.yaw = 0
+      camera.pitch = 0
+      camera.frameDetail(initialFrame)
+      needsDisplay = true
+    } else if imported, let mesh {
       let aspect = Float(max(bounds.width, 1) / max(bounds.height, 1))
       camera.frameFront(mesh.bounds, aspect: aspect)
       needsDisplay = true

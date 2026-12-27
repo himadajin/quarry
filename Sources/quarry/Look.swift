@@ -30,6 +30,7 @@ extension Quarry {
     while let flag = options.popFirst() {
       guard let value = options.popFirst() else { throw Diagnostic(usage) }
       switch flag {
+      case "--frame-mm": request.frameMM = try DetailFrame(value)
       case "--width": request.width = Int(value) ?? 0
       case "--height": request.height = Int(value) ?? 0
       case "--camera":
@@ -50,6 +51,10 @@ extension Quarry {
     else {
       try printJSON(response)
       throw Diagnostic(response.error ?? "No image for the requested revision")
+    }
+    if request.frameMM != response.frameMM {
+      throw Diagnostic(
+        "Viewer does not support --frame-mm. Reopen the file with the current build.")
     }
     if let output {
       let temporary = URL(fileURLWithPath: path)

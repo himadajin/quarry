@@ -5,20 +5,28 @@ import simd
 @testable import QuarryKit
 
 // A small synthetic scene so CI doesn't need Blender or a character asset.
-private func triangle(x: Float = 1, lastIndex: UInt8 = 2, cycle: Bool = false, stride: Int = 16)
+private func triangle(
+  x: Float = 1, lastIndex: UInt8 = 2, cycle: Bool = false, stride: Int = 16,
+  ids: SIMD3<Float>? = nil, duplicate: Bool = false
+)
   -> Data
 {
+  let export = ids == nil ? "" : #","_QUARRY_VERTEX":2"#
+  let nodes = duplicate ? "[1,2]" : "[1]"
+  let attr = #"{"attributes":{"POSITION":0"# + export + #"},"indices":1,"material":0}"#
+  let primitives = duplicate ? "[\(attr),\(attr)]" : "[\(attr)]"
   let json = """
     {"asset":{"version":"2.0"},"scene":0,"scenes":[{"nodes":[0]}],
-     "nodes":[{"translation":[2,3,4],"children":[1]},
-              {"mesh":0,"scale":[-2,1,1],"children":\(cycle ? "[0]" : "[]")}],
-     "meshes":[{"primitives":[{"attributes":{"POSITION":0},"indices":1,"material":0}]}],
+     "nodes":[{"translation":[2,3,4],"children":\(nodes)},
+              {"mesh":0,"scale":[-2,1,1],"children":\(cycle ? "[0]" : "[]")},{"mesh":0,"scale":[-2,1,1]}],
+     "meshes":[{"primitives":\(primitives)}],
      "materials":[{"pbrMetallicRoughness":{"baseColorFactor":[1,0,0,1]}}],
      "buffers":[{"byteLength":51}],
      "bufferViews":[{"buffer":0,"byteLength":48,"byteStride":\(stride)},
                     {"buffer":0,"byteOffset":48,"byteLength":3}],
      "accessors":[{"bufferView":0,"componentType":5126,"count":3,"type":"VEC3","byteOffset":4},
-                  {"bufferView":1,"componentType":5121,"count":3,"type":"SCALAR"}]}
+                  {"bufferView":1,"componentType":5121,"count":3,"type":"SCALAR"},
+                  {"bufferView":0,"componentType":5126,"count":3,"type":"SCALAR"}]}
     """
   var text = Data(json.utf8)
   while !text.count.isMultiple(of: 4) { text.append(32) }
@@ -34,7 +42,8 @@ private func triangle(x: Float = 1, lastIndex: UInt8 = 2, cycle: Bool = false, s
   data.append(text)
   word(52)
   word(0x004e_4942)
-  for f: Float in [0, 0, 0, 0, 0, x, 0, 0, 0, 0, 1, 0] { word(f.bitPattern) }
+  let keys = ids ?? .zero
+  for f: Float in [keys.x, 0, 0, 0, keys.y, x, 0, 0, keys.z, 0, 1, 0] { word(f.bitPattern) }
   data.append(contentsOf: [0, 1, lastIndex, 0])
   return data
 }
@@ -49,6 +58,23 @@ final class GLBTests: XCTestCase {
     XCTAssertEqual(model.bounds.minimum, SIMD3(0, 3, 4))
     XCTAssertEqual(model.bounds.maximum, SIMD3(2, 4, 4))
     XCTAssertEqual(model.triangleCount, 1)
+  }
+
+  func testPointIdentityAcrossPrimitivesAndInstances() throws {
+    let url = URL(fileURLWithPath: "triangle.glb")
+    let model = try Model(triangle(ids: [8, 40, 3], duplicate: true), file: url)
+    XCTAssertEqual(model.vertexCount, 12)
+    XCTAssertEqual(model.editVertexCount, 6)
+    // Negative scale reverses winding. Compact explicit IDs in ascending
+    // order within each node, even for two coincident instances.
+    XCTAssertEqual(model.withEditIndices { Array($0) }, [1, 0, 2, 1, 0, 2, 4, 3, 5, 4, 3, 5])
+    let fallback = try Model(triangle(duplicate: true), file: url)
+    XCTAssertEqual(fallback.withEditIndices { Array($0) }, [0, 1, 2, 0, 1, 2, 3, 4, 5, 3, 4, 5])
+    for bad: SIMD3<Float> in [
+      [0, 0, 1], [-1, 0, 1], [0, 0.5, 1], [0, .nan, 1], [0, 1, 16_777_216],
+    ] {
+      XCTAssertThrowsError(try Model(triangle(ids: bad), file: url))
+    }
   }
 
   func testInvalidData() {
@@ -113,6 +139,10 @@ final class GLBTests: XCTestCase {
       let parts = try XCTUnwrap(grouped[name])
       XCTAssertEqual(parts.reduce(0) { $0 + $1.indices.count } / 3, ref.triangles, name)
       XCTAssertEqual(Set(parts.compactMap(\.material)), Set(ref.materials.keys), name)
+      let ids = parts.flatMap { scene.drawToEdit[$0.vertices] }
+      let offset = try XCTUnwrap(ids.min())
+      let editCount = Set(ids).count
+      XCTAssertEqual(editCount, ref.positions.count, "Regenerate the GLB with make plain-base")
       var positions = Set<SIMD3<Float>>()
       var low = SIMD3<Float>(repeating: .infinity)
       var high = -low
@@ -122,15 +152,18 @@ final class GLBTests: XCTestCase {
         for (i, c) in [rgb.0, rgb.1, rgb.2].enumerated() {
           XCTAssertEqual(pow(c, 2.2), tint[i], accuracy: 0.00001, name)
         }
-        for v in scene.vertices[part.vertices] {
+        for draw in part.vertices {
+          let v = scene.vertices[draw]
           let p = SIMD3(v.position.0, v.position.1, v.position.2)
+          let local = Int(scene.drawToEdit[draw] - offset)
+          guard local < ref.positions.count, ref.positions[local] == p else {
+            throw Diagnostic("Wrong edit vertex for \(name) draw vertex \(draw)")
+          }
           positions.insert(p)
           low = simd_min(low, p)
           high = simd_max(high, p)
         }
       }
-      // GLB splits vertices at seams. Compare the actual points without assuming
-      // that a Blender vertex index is a GLB index.
       XCTAssertTrue(positions == Set(ref.positions), "Different vertex positions in \(name)")
       for i in 0..<3 {
         XCTAssertEqual(low[i], ref.minimum[i], accuracy: 0.000001, name)

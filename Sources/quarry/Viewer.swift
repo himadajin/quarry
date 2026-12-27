@@ -5,6 +5,7 @@ import UniformTypeIdentifiers
 
 @MainActor final class Viewer: NSObject, NSApplicationDelegate {
   private let initialFile: URL?
+  private let initialFrame: DetailFrame?
   private let viewport: Viewport
   private let window: NSWindow
   private let status = NSTextField(labelWithString: "Loading…")
@@ -20,16 +21,17 @@ import UniformTypeIdentifiers
   private var session: SessionServer?
   private var lastFailure: String?
 
-  static func run(file: URL?) throws {
+  static func run(file: URL?, frame: DetailFrame? = nil) throws {
     let app = NSApplication.shared
     app.setActivationPolicy(.regular)
     app.appearance = NSAppearance(named: .darkAqua)
-    let viewer = try Viewer(file: file)
+    let viewer = try Viewer(file: file, frame: frame)
     app.delegate = viewer
     withExtendedLifetime(viewer) { app.run() }
   }
 
-  init(file: URL?) throws {
+  init(file: URL?, frame: DetailFrame?) throws {
+    self.initialFrame = frame
     self.initialFile = file
     viewport = try Viewport(renderer: Renderer())
     window = NSWindow(
@@ -67,7 +69,7 @@ import UniformTypeIdentifiers
     window.center()
     window.makeKeyAndOrderFront(nil)
     if let initialFile {
-      do { try open(initialFile) } catch {
+      do { try open(initialFile, frame: initialFrame) } catch {
         log(String(describing: error))
         exit(1)
       }
@@ -92,7 +94,7 @@ import UniformTypeIdentifiers
     }
   }
 
-  private func open(_ url: URL) throws {
+  private func open(_ url: URL, frame: DetailFrame? = nil) throws {
     let info = SessionInfo(file: url)
     let file = URL(fileURLWithPath: info.file)
     if window.representedURL == file { return }
@@ -128,7 +130,7 @@ import UniformTypeIdentifiers
     detail.stringValue = ""
     diagnostic.isHidden = true
     openButton.isHidden = true
-    viewport.resetDocument()
+    viewport.resetDocument(frame: frame)
     window.title = "Quarry — " + file.lastPathComponent
     window.representedURL = file
     next.start()

@@ -40,6 +40,14 @@ public struct Camera: Sendable {
     distance = fitDistance
   }
 
+  /// Keep the orientation, independently fix the center and vertical field.
+  public mutating func frameDetail(_ detail: DetailFrame) {
+    target = detail.center
+    orthographic = true
+    fitDistance = detail.height / (2 * tan(Self.fieldOfView / 2))
+    distance = fitDistance
+  }
+
   public mutating func orbit(dx: Float, dy: Float) {
     yaw -= 0.008 * dx
     pitch = min(1.56, max(-1.56, pitch - 0.008 * dy))
@@ -73,6 +81,9 @@ public struct Camera: Sendable {
     let y = 1 / tan(Self.fieldOfView / 2)
     let x = y / aspect
     if orthographic {
+      // Close inspection may put the nominal eye inside the model. The
+      // orthographic depth interval must still cover the front surface.
+      let near = min(near, dot(bounds.center - e, forward) - length(bounds.size) * 0.5)
       return simd_float4x4(rows: [
         SIMD4(x / distance, 0, 0, 0), SIMD4(0, y / distance, 0, 0),
         SIMD4(0, 0, 1 / (near - far), near / (near - far)), SIMD4(0, 0, 0, 1),

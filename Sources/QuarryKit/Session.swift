@@ -6,11 +6,40 @@ public enum ViewAngle: String, Codable, Sendable {
   case current, front, right, top
 }
 
+/// Fixed orthographic framing for visual comparisons. CLI and wire units are mm.
+public struct DetailFrame: Codable, Sendable, Equatable {
+  private let millimeters: SIMD4<Float>
+  public var center: SIMD3<Float> { SIMD3(millimeters.x, millimeters.y, millimeters.z) / 1000 }
+  public var height: Float { millimeters.w / 1000 }
+
+  public init(_ argument: String) throws {
+    let items = argument.split(separator: ",", omittingEmptySubsequences: false)
+    let values = items.compactMap { Float($0) }
+    guard items.count == 4, values.count == 4 else {
+      throw Diagnostic("Expected --frame-mm X,Y,Z,HEIGHT")
+    }
+    try self.init(SIMD4(values))
+  }
+
+  private init(_ mm: SIMD4<Float>) throws {
+    guard (0..<4).allSatisfy({ abs(mm[$0]) <= 1e10 }), mm.w >= 0.001 else {
+      throw Diagnostic("Expected finite frame coordinates and positive height in mm")
+    }
+    millimeters = mm
+  }
+
+  public init(from decoder: Decoder) throws { try self.init(SIMD4<Float>(from: decoder)) }
+  public func encode(to encoder: Encoder) throws {
+    try millimeters.encode(to: encoder)
+  }
+}
+
 public struct LookRequest: Codable, Sendable {
   public var file: String
   public var camera: ViewAngle = .current
   public var width: Int?
   public var height: Int?
+  public var frameMM: DetailFrame?
 
   public init(file: URL) { self.file = Session.canonical(file) }
 }
@@ -34,6 +63,7 @@ public struct LookResponse: Codable, Sendable {
   public var camera: ViewAngle?
   public var width: Int?
   public var height: Int?
+  public var frameMM: DetailFrame?
   public var image: String?
   public var error: String?
 

@@ -42,3 +42,7 @@ plain-base: local/plain-base.glb
 
 local/plain-base.glb: local/plain-base.blend scripts/export-plain-base.py
 	"$(BLENDER)" -b --factory-startup --disable-autoexec "$<" --python-exit-code 1 --python scripts/export-plain-base.py -- "$@"
+
+.PHONY: face
+face: build plain-base
+	.build/$(CONFIG)/quarry view examples/plain-face.qr --frame-mm 0,1415,0,258

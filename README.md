@@ -2,7 +2,7 @@
 
 Quarry Language で書いた形状を macOS のビューワーで確認する 3D モデリングエンジンです。Codex がソースを保存すると、ビューワーが同じ視点でモデルを更新します。
 
-現在は [Prototype 0.1](docs/prototype-0.1.md) の M1〜M6 までを実装しています。言語処理系と形状計算は Rust、アプリケーションは Swift、描画は Metal です。
+現在は [Prototype 0.1](docs/prototype-0.1.md) の M1〜M7 までを実装しています。言語処理系と形状計算は Rust、アプリケーションは Swift、描画は Metal です。
 
 ## 起動
 
@@ -88,7 +88,32 @@ make view MODEL=examples/plain-base.qr
 
 `make plain-base` は [変換スクリプト](scripts/export-plain-base.py) で `local/plain-base.glb` と照合用の `local/plain-base.json` を作ります。Blender の実行ファイルは `BLENDER` で指定できます。元データと生成物は Git の対象外です。照合用 JSON があると `make test` で部位別の座標、寸法、三角形数、マテリアルを検査します。
 
-M6 は静的な三角形メッシュ用です。内蔵バッファ、ノード変換、法線、マテリアルの基本色に対応します。テクスチャ、透明度、アニメーション、スキニング、モーフの再現は対象外です。[対応範囲と変換結果](docs/architecture.md#4-m6-の-glb-読み込み)を参照してください。
+GLB の読み込みは静的な三角形メッシュ用です。内蔵バッファ、ノード変換、法線、マテリアルの基本色に対応します。テクスチャ、透明度、アニメーション、スキニング、モーフの再現は対象外です。[対応範囲と変換結果](docs/architecture.md#4-m6-の-glb-読み込み)を参照してください。
+
+## 頬と顎を調整する
+
+`local/plain-base.blend` がある場合は次のコマンドで [plain-face.qr](examples/plain-face.qr) を顔のアップで開けます。M6 の GLB が残っている場合も、更新された変換スクリプトで編集頂点 ID を付け直します。
+
+```sh
+make face
+```
+
+Codex は `main` のデフォルト値を変えるだけで形状を調整できます。カメラを固定したまま、同じセッションで確認できます。
+
+| 引数 | 作例の値 | 効果 |
+|---|---|---|
+| `cheek` | `mm(2.5)` | 両頬を法線方向へ膨らませる。負の値で引っ込める |
+| `jaw` | `0.92` | 顎の左右を中心面へ寄せる。重み 1 で X 座標を 92% にする |
+| `chin` | `mm(1.5)` | 顎先を下げる。負の値で上げる |
+| `masks` | `0` | `1` で頬をオレンジ、顎の左右を水色、顎先を紫で表示する |
+
+`cheek = 0`、`jaw = 1`、`chin = 0`、`masks = 0` が基準形状です。手元に素体がない場合は `make view MODEL=examples/selection.qr` で球の局所変形と重みを確認できます。
+
+```sh
+.build/release/quarry look examples/plain-face.qr --camera front --frame-mm 0,1415,0,258 --width 680 --height 780 --output face.png
+```
+
+`--frame-mm X,Y,Z,HEIGHT` は中心座標と縦の撮影範囲を mm 単位で指定します。`view` と `render` では正面から、`look` では指定した向き（省略時は現在の向き）から正投影します。`look` の設定はビューワーのカメラに影響しません。`make face` では **F** で全体、**R** で顔に戻せます。
 
 ## 起動中のビューワーから画像を取得する
 
@@ -112,7 +137,7 @@ Codex の実行環境によっては Unix ドメインソケットへの接続�
 - 1 ファイル内の `fn`、関数内の不変の `let`、末尾の式、`//` コメントが使えます。引数・戻り値・束縛に型が必須です。
 - `main` は `Mesh` または `[Mesh]` を返します。`main` の引数にはデフォルト値が必要です。ほかの関数では必須引数も使えます。
 - 位置引数、名前付き引数、定義順に評価するデフォルト引数、UFCS に対応します。`a.paint(tint)` は `paint(a, tint)` と同じです。関数名と同一関数内の束縛名はそれぞれ一意にします。
-- 型は `String`、`Int`、`Float`、`Vec3`、`Color`、`Mesh`、`[Mesh]` です。数値の四則演算、単項のマイナス、括弧が使えます。整数の除算も結果は `Float` です。
+- 型は `String`、`Int`、`Float`、`Vec3`、`Color`、`Mesh`、`[Mesh]`、`Selection` です。数値の四則演算、単項のマイナス、括弧が使えます。整数の除算も結果は `Float` です。
 - 長さは m、角度は rad、座標は右手系で +Y が上、+Z が正面です。プリミティブの中心は原点です。変形は記述順に適用されます。
 
 | 関数 | 意味 |
@@ -125,8 +150,20 @@ Codex の実行環境によっては Unix ドメインソケットへの接続�
 | `rotate_x(mesh, angle)`, `rotate_y(mesh, angle)`, `rotate_z(mesh, angle)` | 原点を通る各軸の周りに回転 |
 | `load_mesh(path)` | GLB の表示シーンを 1 個の Mesh として読み込む |
 | `paint(mesh, color)` | メッシュ全体の色を設定 |
+| `select_part(mesh, name)` | GLB ノード名（未指定ならメッシュ名）で選択 |
+| `select_material(mesh, name)` | 指定マテリアルを使う三角形の頂点を選択 |
+| `select_sphere(mesh, center, radius, core: 0)` | 球内の重みを作成 |
+| `select_ellipsoid(mesh, center, radii, core: 0)` | 軸に沿った楕円体内の重みを作成。各軸の半径は Vec3 |
+| `move(mesh, selection, offset)` | 選択の重みを掛けて平行移動 |
+| `scale(mesh, selection, factors, pivot)` | 支点から各軸の倍率で拡縮し、重みで補間 |
+| `inflate(mesh, selection, amount)` | 編集頂点の法線に沿って変位 |
+| `highlight(mesh, selection, color)` | 重みに応じて元の色と指定色を混合 |
 
-[言語仕様草案](docs/language.md) には将来の機能も含みます。モジュール、クロージャ、一般の配列操作、Selection、Reference は未実装です。現在の描画用メッシュには 100 万頂点、200 万三角形の上限があります。
+`Selection` は編集頂点ごとの 0〜1 の重みです。`core` は重み 1 の内側領域が半径に占める割合で、既定値は 0 です。外周まで滑らかに減衰し、`core: 1` なら境界を含む二値選択です。選択を作ったときの重みは変形後も固定されます。同じ素体から派生したメッシュに適用してください。別の素体や独立に生成したプリミティブに適用すると評価エラーになります。
+
+`a | b` は最大、`a & b` は最小、`a - b` は下限 0 の差、`!a` は反転、`a * b` は積です。スカラーとの積は 0〜1 に収めます。[変形の規則と作例](docs/character-deformation.md)も参照してください。
+
+[言語仕様草案](docs/language.md) には将来の機能も含みます。モジュール、クロージャ、一般の配列操作、Reference は未実装です。現在の描画用メッシュには 100 万頂点、200 万三角形の上限があります。
 
 ## テスト
 
@@ -139,6 +176,6 @@ make test-live
 
 Rust のコアは `cargo test --locked -p quarry-core` だけで検証できます。`make test` は Rust と Swift の両方を検証します。Metal デバイスを取得できない環境では GPU のテストだけをスキップします。
 
-`make test-live` は macOS のデスクトップで一時的にビューワーを起動し、別プロセスの CLI から保存直後の版と PNG の画素、型エラー時の応答、修正後の復帰を検査します。
+`make test-live` は macOS のデスクトップで一時的にビューワーを起動し、別プロセスの CLI から保存直後の版と PNG の画素、型エラーと Selection の対応エラー、修正後の復帰を検査します。
 
 実装の分担、メモリの所有権、保存時の動作は[アーキテクチャ](docs/architecture.md)を参照してください。

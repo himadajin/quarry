@@ -26,6 +26,12 @@ for obj in objects:
     mesh = bpy.data.meshes.new_from_object(evaluated, depsgraph=depsgraph)
     mesh.transform(evaluated.matrix_world)
     points = [(v.co.x, v.co.z, -v.co.y) for v in mesh.vertices]
+    # Carry the evaluated point identity through glTF's UV/normal/material splits.
+    # IDs are local to this node, never inferred from coincident positions.
+    if len(points) > 2**24:
+        raise ValueError("Point IDs must be exactly representable as Float32")
+    identity = mesh.attributes.new("_QUARRY_VERTEX", "FLOAT", "POINT")
+    identity.data.foreach_set("value", [float(i) for i in range(len(points))])
     used = {face.material_index for face in mesh.polygons}
     parts[obj.name] = dict(
         sourceVertices=len(obj.data.vertices),
@@ -61,7 +67,7 @@ for obj, mesh in copies:
 
 result = bpy.ops.export_scene.gltf(
     filepath=str(destination), export_format="GLB", use_active_scene=True,
-    export_yup=True, export_animations=False, export_skins=False, export_morph=False,
+    export_attributes=True, export_yup=True, export_animations=False, export_skins=False, export_morph=False,
     export_cameras=False, export_lights=False, export_normals=True,
 )
 if "FINISHED" not in result:

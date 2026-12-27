@@ -25,7 +25,7 @@ Codex がモデルのソースを変更し、同じ条件の比較画像と測�
 | M4 | 保存時の再評価、正常な表示の維持と復帰 | 実装済み |
 | M5 | 常駐セッションと CLI の Unix ドメインソケット通信、保存直後の撮影 | 実装済み |
 | M6 | GLB を読み込み plain-base を表示 | 実装済み |
-| M7 | Selection と顔の局所変形 | 未実装 |
+| M7 | Selection と顔の局所変形 | 実装済み |
 | M8 | Reference の位置合わせと重ね合わせ | 未実装 |
 | M9 | Curve と毛束生成 | 未実装 |
 | M10 | 候補の一括評価と比較画像の取得 | 未実装 |
@@ -35,6 +35,8 @@ M1〜M4 の動作確認には [cube.qr](../examples/cube.qr) と [scout.qr](../e
 M5 は [make test-live](../scripts/verify-session.swift) で検証します。立方体の色を変更して待ち時間を入れずに `quarry look` を実行し、同じセッションの評価版、表示版、PNG 中央の色を照合します。途中で型エラーを入れ、古い画像を返さず、既存の PNG も上書きしないことを確認します。
 
 M6 は [GLBTests](../Tests/QuarryTests/GLBTests.swift) で合成した GLB を使い、階層変換、負のスケール、法線生成、入力破損と参照ファイルの差し替えを検査します。ローカルに変換済みの plain-base と照合用 JSON があれば、Blender の評価結果とインポート後の各部位を比較します。実際のビューワーでは [plain-base.qr](../examples/plain-base.qr) の正面・右側面を `look` で確認します。
+
+M7 は [selection.qr](../examples/selection.qr) と [plain-face.qr](../examples/plain-face.qr) で検証します。前者は素体がなくても動作します。後者はローカルの素体の頬、顎幅、顎先を個別および同時に変えます。[SelectionTests](../Tests/QuarryTests/SelectionTests.swift) で入力の不変性、保護領域、重複する描画頂点の一致、法線、三角形の反転や潰れを検査します。
 
 ## 試作を進める順序
 
