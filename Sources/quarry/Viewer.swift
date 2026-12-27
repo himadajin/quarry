@@ -5,7 +5,7 @@ import UniformTypeIdentifiers
 
 @MainActor final class Viewer: NSObject, NSApplicationDelegate {
   private let initialFile: URL?
-  private let initialFrame: DetailFrame?
+  private let initialRequest: LookRequest?
   private let viewport: Viewport
   private let window: NSWindow
   private let status = NSTextField(labelWithString: "Loading…")
@@ -14,6 +14,9 @@ import UniformTypeIdentifiers
   private let projection = NSSegmentedControl(
     labels: ["Perspective", "Ortho"],
     trackingMode: .selectOne, target: nil, action: nil)
+  private let referenceBar = ReferenceBar(frame: .zero)
+  private let hint = NSTextField(labelWithString: "")
+  private var viewportBottom: NSLayoutConstraint!
   private let grid = NSButton()
   private let openButton = NSButton()
   private var source: LiveSource?
@@ -21,17 +24,17 @@ import UniformTypeIdentifiers
   private var session: SessionServer?
   private var lastFailure: String?
 
-  static func run(file: URL?, frame: DetailFrame? = nil) throws {
+  static func run(file: URL?, request: LookRequest? = nil) throws {
     let app = NSApplication.shared
     app.setActivationPolicy(.regular)
     app.appearance = NSAppearance(named: .darkAqua)
-    let viewer = try Viewer(file: file, frame: frame)
+    let viewer = try Viewer(file: file, request: request)
     app.delegate = viewer
     withExtendedLifetime(viewer) { app.run() }
   }
 
-  init(file: URL?, frame: DetailFrame?) throws {
-    self.initialFrame = frame
+  init(file: URL?, request: LookRequest?) throws {
+    self.initialRequest = request
     self.initialFile = file
     viewport = try Viewport(renderer: Renderer())
     window = NSWindow(
@@ -42,7 +45,19 @@ import UniformTypeIdentifiers
     window.isReleasedWhenClosed = false
     window.contentMinSize = NSSize(width: 670, height: 420)
     window.backgroundColor = NSColor(srgbRed: 0.085, green: 0.098, blue: 0.125, alpha: 1)
+    window.acceptsMouseMovedEvents = true
     layout()
+    referenceBar.viewport = viewport
+    viewport.onReferenceChanged = { [weak self] names, selection, opacity, contour in
+      guard let self else { return }
+      self.referenceBar.update(names, selection: selection, opacity: opacity, contour: contour)
+      self.viewportBottom.constant = names.isEmpty ? -30 : -68
+      self.hint.stringValue =
+        names.isEmpty
+        ? "Drag to orbit     ⇧ Drag to pan     Scroll to zoom     F Frame     R Reset"
+        : "[ / ] Switch view     O Toggle image     C Contour     ⇧ Drag to pan     Scroll to zoom     Drag to orbit     R Reset"
+    }
+    viewport.onPixel = { [weak self] pixel in self?.referenceBar.showPixel(pixel) }
     viewport.onSettingsChanged = { [weak self] ortho, showGrid in
       self?.projection.selectedSegment = ortho ? 1 : 0
       self?.grid.state = showGrid ? .on : .off
@@ -69,7 +84,7 @@ import UniformTypeIdentifiers
     window.center()
     window.makeKeyAndOrderFront(nil)
     if let initialFile {
-      do { try open(initialFile, frame: initialFrame) } catch {
+      do { try open(initialFile, request: initialRequest) } catch {
         log(String(describing: error))
         exit(1)
       }
@@ -94,7 +109,7 @@ import UniformTypeIdentifiers
     }
   }
 
-  private func open(_ url: URL, frame: DetailFrame? = nil) throws {
+  private func open(_ url: URL, request: LookRequest? = nil) throws {
     let info = SessionInfo(file: url)
     let file = URL(fileURLWithPath: info.file)
     if window.representedURL == file { return }
@@ -130,7 +145,7 @@ import UniformTypeIdentifiers
     detail.stringValue = ""
     diagnostic.isHidden = true
     openButton.isHidden = true
-    viewport.resetDocument(frame: frame)
+    viewport.resetDocument(request: request)
     window.title = "Quarry — " + file.lastPathComponent
     window.representedURL = file
     next.start()
@@ -227,8 +242,6 @@ import UniformTypeIdentifiers
     let tools = NSStackView(views: [projection, grid, fitButton])
     tools.spacing = 6
 
-    let hint = NSTextField(
-      labelWithString: "Drag to orbit     ⇧ Drag to pan     Scroll to zoom     F Frame     R Reset")
     hint.font = .systemFont(ofSize: 11, weight: .medium)
     hint.textColor = .secondaryLabelColor
     status.font = .systemFont(ofSize: 12, weight: .semibold)
@@ -241,17 +254,22 @@ import UniformTypeIdentifiers
     diagnostic.isHidden = true
     diagnostic.drawsBackground = true
     diagnostic.backgroundColor = window.backgroundColor
-    for view in [viewport, tools, status, detail, hint, diagnostic, openButton] as [NSView] {
+    for view in [viewport, tools, status, detail, hint, referenceBar, diagnostic, openButton]
+      as [NSView]
+    {
       view.translatesAutoresizingMaskIntoConstraints = false
       root.addSubview(view)
     }
+    viewportBottom = viewport.bottomAnchor.constraint(equalTo: root.bottomAnchor, constant: -30)
     NSLayoutConstraint.activate([
       openButton.centerXAnchor.constraint(equalTo: root.centerXAnchor),
       openButton.centerYAnchor.constraint(equalTo: root.centerYAnchor),
       viewport.leadingAnchor.constraint(equalTo: root.leadingAnchor),
       viewport.trailingAnchor.constraint(equalTo: root.trailingAnchor),
       viewport.topAnchor.constraint(equalTo: root.topAnchor, constant: 44),
-      viewport.bottomAnchor.constraint(equalTo: root.bottomAnchor, constant: -30),
+      viewportBottom,
+      referenceBar.centerXAnchor.constraint(equalTo: root.centerXAnchor),
+      referenceBar.centerYAnchor.constraint(equalTo: root.bottomAnchor, constant: -46),
       status.leadingAnchor.constraint(equalTo: root.leadingAnchor, constant: 16),
       status.centerYAnchor.constraint(equalTo: root.topAnchor, constant: 22),
       detail.leadingAnchor.constraint(equalTo: status.trailingAnchor, constant: 16),

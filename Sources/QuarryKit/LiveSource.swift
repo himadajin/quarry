@@ -20,6 +20,8 @@ private actor Loader {
   }
 
   private var cache: [URL: Assets.Entry] = [:]
+  private var images: [URL: ReferenceImage] = [:]
+  private var reusable: (Data, Model.Geometry)?
 
   func read(_ url: URL, excluding previous: Snapshot?, compiler: LiveSource.Compiler?)
     throws -> (Snapshot, Result<Model, Diagnostic>, Double)?
@@ -30,13 +32,19 @@ private actor Loader {
       guard previous?.matches(source) != true else { return nil }
       let start = ContinuousClock.now
       let result: Result<Model, Diagnostic>
-      let assets = Assets(file: url, previous: cache)
+      let assets = Assets(file: url, previous: cache, images: images)
       switch source {
       case .unavailable(let error):
         result = .failure(error)
       case .contents(let data):
         do {
-          result = .success(try compiler?(data) ?? Model(data, file: url, assets: assets))
+          if let compiler {
+            result = .success(try compiler(data))
+          } else if let (bytes, geometry) = reusable, bytes == data, assets.reuseMeshes() {
+            result = .success(try Model(geometry: geometry, assets: assets))
+          } else {
+            result = .success(try Model(data, file: url, assets: assets))
+          }
         } catch let diagnostic as Diagnostic {
           result = .failure(diagnostic)
         } catch { result = .failure(Diagnostic(error.localizedDescription)) }
@@ -46,6 +54,14 @@ private actor Loader {
       let snapshot = Snapshot(source: source, inputs: assets.inputs)
       if !Task.isCancelled, snapshot.matches(FileSnapshot(url)) {
         cache = assets.loaded
+        images = assets.images
+        if case .contents(let bytes) = source, case .success(let model) = result,
+          !model.references.isEmpty
+        {
+          reusable = (bytes, model.geometry)
+        } else {
+          reusable = nil
+        }
         let ms = Double(elapsed.seconds) * 1000 + Double(elapsed.attoseconds) / 1e15
         return (snapshot, result, ms)
       }

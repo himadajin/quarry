@@ -40,6 +40,10 @@ public struct LookRequest: Codable, Sendable {
   public var width: Int?
   public var height: Int?
   public var frameMM: DetailFrame?
+  public var reference: String?
+  public var opacity: Float?
+  public var contour: Bool?
+  public var outputPath: String?
 
   public init(file: URL) { self.file = Session.canonical(file) }
 }
@@ -64,6 +68,10 @@ public struct LookResponse: Codable, Sendable {
   public var width: Int?
   public var height: Int?
   public var frameMM: DetailFrame?
+  public var reference: String?
+  public var opacity: Float?
+  public var contour: Bool?
+  public var mapping: ReferenceMapping?
   public var image: String?
   public var error: String?
 

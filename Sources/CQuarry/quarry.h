@@ -24,6 +24,14 @@ typedef struct {
     float maximum[3];
 } QrMesh;
 
+// Borrowed UTF-8 slices and orthographic camera calibration. The host owns
+// image decoding and texture allocation. Scale is in metres per source pixel.
+typedef struct {
+    const uint8_t *path, *name;
+    size_t path_length, name_length, line, column;
+    float direction[3], right[3], up[3], origin[2], scale;
+} QrReference;
+
 // Synchronous resolver. Returned handles stay owned by context until qr_compile returns.
 typedef const QrResult *(*QrLoad)(void *context, const char *path);
 QrResult *qr_compile(const uint8_t *source, size_t length, bool evaluate, void *context, QrLoad load);
@@ -39,5 +47,7 @@ QrResult *qr_import(const QrVertex *vertices, size_t count, const uint32_t *indi
                     const uint8_t *labels, size_t label_length);
 const char *qr_error(const QrResult *result);
 QrMesh qr_mesh(const QrResult *result);
+size_t qr_reference_count(const QrResult *result);
+bool qr_reference(const QrResult *result, size_t index, QrReference *output);
 void qr_free(QrResult *result);
 #endif

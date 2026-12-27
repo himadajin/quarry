@@ -177,9 +177,13 @@ impl<'a> Parser<'a> {
     fn ty(&mut self) -> Result<Token<'a>> {
         let mut t = self.peek();
         if self.eat("[") {
-            self.require("Mesh")?;
+            t.text = if self.eat("Reference") {
+                "[Reference]"
+            } else {
+                self.require("Mesh")?;
+                "[Mesh]"
+            };
             self.require("]")?;
-            t.text = "[Mesh]";
             Ok(t)
         } else {
             self.name()

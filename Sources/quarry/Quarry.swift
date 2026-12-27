@@ -6,11 +6,11 @@ import QuarryMetal
 enum Quarry {
   static let usage = """
     Usage:
-      quarry view FILE.{qr,glb} [--frame-mm X,Y,Z,HEIGHT]
+      quarry view FILE.{qr,glb} [--reference NAME] [--opacity 0...1] [--contour] [--frame-mm X,Y,Z,HEIGHT]
       quarry check FILE.{qr,glb}
       quarry sessions
-      quarry look [FILE.{qr,glb}] [--frame-mm X,Y,Z,HEIGHT] [--camera current|front|right|top] [--width N] [--height N] [--output FILE.png]
-      quarry render FILE.{qr,glb} --output FILE.png [--frame-mm X,Y,Z,HEIGHT] [--width N] [--height N]
+      quarry look [FILE.{qr,glb}] [--reference NAME] [--opacity 0...1] [--contour] [--frame-mm X,Y,Z,HEIGHT] [--camera current|front|right|top] [--width N] [--height N] [--output FILE.png]
+      quarry render FILE.{qr,glb} --output FILE.png [--reference NAME] [--opacity 0...1] [--contour] [--frame-mm X,Y,Z,HEIGHT] [--width N] [--height N]
     """
 
   @MainActor static func main() {
@@ -48,10 +48,9 @@ enum Quarry {
     }
     do {
       switch args[0] {
-      case "view" where args.count == 2:
-        try Viewer.run(file: file)
-      case "view" where args.count == 4 && args[2] == "--frame-mm":
-        try Viewer.run(file: file, frame: DetailFrame(args[3]))
+      case "view":
+        let request = try options("view", file: file, args: args.dropFirst(2))
+        try Viewer.run(file: file, request: request)
       case "check" where args.count == 2:
         if file.pathExtension.lowercased() == "glb" {
           let model = try Model(read(), file: file)
@@ -64,38 +63,39 @@ enum Quarry {
         try Model.check(read())
         print("\(file.path): OK")
       case "render":
-        var output: URL?
-        var frame: DetailFrame?
-        var width = 1024
-        var height = 768
-        var options = args.dropFirst(2).makeIterator()
-        while let flag = options.next() {
-          guard let value = options.next() else { throw Diagnostic(usage) }
-          switch flag {
-          case "--output": output = URL(fileURLWithPath: value).standardizedFileURL
-          case "--frame-mm": frame = try DetailFrame(value)
-          case "--width": width = Int(value) ?? 0
-          case "--height": height = Int(value) ?? 0
-          default: throw Diagnostic(usage)
-          }
-        }
-        guard let output, output.pathExtension.lowercased() == "png", output != file,
-          output.resolvingSymlinksInPath() != file.resolvingSymlinksInPath()
-        else {
+        let request = try options("render", file: file, args: args.dropFirst(2))
+        guard let destination = request.outputPath else {
           throw Diagnostic("Specify a separate PNG file with --output")
         }
+        let output = URL(fileURLWithPath: destination)
         let model = try Model(read(), file: file)
+        try model.references.validateOutput(output)
+        let reference =
+          try request.reference.map { try model.references.named($0) } ?? model.references.first
+        if reference == nil, request.opacity != nil {
+          throw Diagnostic("--opacity requires a reference")
+        }
+        let (width, height) = try request.dimensions(
+          defaultWidth: reference?.image.width ?? request.width ?? 1024,
+          defaultHeight: reference?.image.height ?? request.height ?? 768)
         let renderer = try Renderer()
         let mesh = try DrawMesh(model: model, device: renderer.device)
         var camera = Camera()
-        if let frame {
+        var overlay: Overlay?
+        if let reference {
+          camera.frameReference(reference, aspect: Float(width) / Float(height))
+          overlay = try Overlay(reference, device: renderer.device)
+          overlay?.contour = request.contour == true
+          if let amount = request.opacity { overlay?.opacity = amount }
+        } else if request.frameMM != nil {
           camera.yaw = 0
           camera.pitch = 0
-          camera.frameDetail(frame)
         } else {
-          camera.frame(mesh.bounds, aspect: Float(width) / Float(max(height, 1)), padding: 1.08)
+          camera.frame(mesh.bounds, aspect: Float(width) / Float(height), padding: 1.08)
         }
-        let image = try renderer.capture(mesh, camera: camera, width: width, height: height)
+        if let frame = request.frameMM { camera.frameDetail(frame) }
+        let image = try renderer.capture(
+          mesh, camera: camera, width: width, height: height, overlay: overlay)
         try Renderer.savePNG(image, to: output)
         print("\(output.path)  \(width)×\(height)  \(model.triangleCount) triangles")
       default: throw Diagnostic(usage)

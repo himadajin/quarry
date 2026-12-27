@@ -1,5 +1,5 @@
 //! The only unsafe code in the core pipeline. Paired with Sources/CQuarry/quarry.h.
-use quarry_core::{MeshPart, RenderMesh, Vertex};
+use quarry_core::{MeshPart, Reference, RenderMesh, Vertex};
 use std::ffi::c_void;
 use std::ffi::{CString, c_char};
 use std::ptr;
@@ -7,9 +7,26 @@ use std::sync::Arc;
 
 type Load = unsafe extern "C" fn(*mut c_void, *const c_char) -> *const QrResult;
 
+#[derive(Default)]
 pub struct QrResult {
     mesh: Arc<RenderMesh>,
+    references: Vec<Arc<Reference>>,
     error: Option<CString>,
+}
+
+#[repr(C)]
+pub struct QrReference {
+    path: *const u8,
+    name: *const u8,
+    path_length: usize,
+    name_length: usize,
+    line: usize,
+    column: usize,
+    direction: [f32; 3],
+    right: [f32; 3],
+    up: [f32; 3],
+    origin: [f32; 2],
+    scale: f32,
 }
 
 #[repr(C)]
@@ -29,11 +46,12 @@ fn run(
     evaluate: bool,
     context: *mut c_void,
     load: Option<Load>,
-) -> Result<RenderMesh, String> {
+) -> Result<QrResult, String> {
     let source = std::str::from_utf8(bytes).map_err(|_| "1:1: expected a UTF-8 source file")?;
     let program = quarry_core::compile(source).map_err(|e| e.to_string())?;
     if evaluate {
-        program
+        let references = program.references().map_err(|e| e.to_string())?;
+        let mesh = program
             .evaluate_with(|path| {
                 let callback = load.ok_or("missing mesh resolver")?;
                 let path = CString::new(path).map_err(|_| "invalid path")?;
@@ -45,9 +63,14 @@ fn run(
                 }
                 Ok(result.mesh.clone())
             })
-            .map_err(|e| e.to_string())
+            .map_err(|e| e.to_string())?;
+        Ok(QrResult {
+            mesh: Arc::new(mesh),
+            references,
+            error: None,
+        })
     } else {
-        Ok(RenderMesh::default())
+        Ok(QrResult::default())
     }
 }
 
@@ -142,23 +165,68 @@ pub unsafe extern "C" fn qr_import(
     } else {
         unsafe { std::slice::from_raw_parts(labels, label_length) }
     };
-    owned(decode_parts(parts, labels).and_then(|parts| {
-        RenderMesh::from_import(vertices.to_vec(), indices.to_vec(), mapping.to_vec(), parts)
-    }))
+    owned(
+        decode_parts(parts, labels)
+            .and_then(|parts| {
+                RenderMesh::from_import(
+                    vertices.to_vec(),
+                    indices.to_vec(),
+                    mapping.to_vec(),
+                    parts,
+                )
+            })
+            .map(|mesh| QrResult {
+                mesh: Arc::new(mesh),
+                ..Default::default()
+            }),
+    )
 }
 
-fn owned(result: Result<RenderMesh, String>) -> *mut QrResult {
+fn owned(result: Result<QrResult, String>) -> *mut QrResult {
     let owned = match result {
-        Ok(mesh) => QrResult {
-            mesh: Arc::new(mesh),
-            error: None,
-        },
+        Ok(result) => result,
         Err(message) => QrResult {
-            mesh: Arc::default(),
             error: Some(CString::new(message.replace('\0', "\\0")).unwrap()),
+            ..Default::default()
         },
     };
     Box::into_raw(Box::new(owned))
+}
+
+/// # Safety
+/// result must be a live handle.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn qr_reference_count(result: *const QrResult) -> usize {
+    unsafe { &*result }.references.len()
+}
+
+/// # Safety
+/// result must be live and output writable. Path and name are borrowed from
+/// result until qr_free. Returns false without writing for an invalid index.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn qr_reference(
+    result: *const QrResult,
+    index: usize,
+    output: *mut QrReference,
+) -> bool {
+    let Some(r) = unsafe { &*result }.references.get(index) else {
+        return false;
+    };
+    let value = QrReference {
+        path: r.path.as_ptr(),
+        name: r.name.as_ptr(),
+        path_length: r.path.len(),
+        name_length: r.name.len(),
+        line: r.at.line,
+        column: r.at.column,
+        direction: r.direction,
+        right: r.right,
+        up: r.up,
+        origin: r.origin,
+        scale: r.scale,
+    };
+    unsafe { output.write(value) };
+    true
 }
 
 /// # Safety

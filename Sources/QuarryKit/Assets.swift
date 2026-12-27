@@ -21,13 +21,48 @@ final class Assets {
 
   let directory: URL
   private let previous: [URL: Entry]
+  private let previousImages: [URL: ReferenceImage]
+  private(set) var images: [URL: ReferenceImage] = [:]
+  private var remainingPixels = 67_108_864
   private(set) var inputs: [URL: FileSnapshot] = [:]
   private(set) var loaded: [URL: Entry] = [:]
   var failure: String?
 
-  init(file: URL, previous: [URL: Entry] = [:]) {
+  init(file: URL, previous: [URL: Entry] = [:], images: [URL: ReferenceImage] = [:]) {
     directory = file.deletingLastPathComponent()
     self.previous = previous
+    previousImages = images
+  }
+
+  // A change limited to reference bytes doesn't invalidate evaluated geometry.
+  func reuseMeshes() -> Bool {
+    guard previous.allSatisfy({ FileSnapshot($0.key) == $0.value.snapshot }) else { return false }
+    loaded = previous
+    inputs = previous.mapValues(\.snapshot)
+    return true
+  }
+
+  func image(_ path: String) throws -> ReferenceImage {
+    let url = URL(fileURLWithPath: path, relativeTo: directory).absoluteURL.standardizedFileURL
+    if let existing = images[url] { return existing }
+    let snapshot = FileSnapshot(url)
+    inputs[url] = snapshot
+    switch snapshot {
+    case .unavailable(let error): throw error
+    case .contents(let bytes):
+      let image: ReferenceImage
+      if let cached = previousImages[url], cached.encoded == bytes {
+        image = cached
+      } else {
+        image = try ReferenceImage(file: url, data: bytes, remainingPixels: remainingPixels)
+      }
+      remainingPixels -= image.width * image.height
+      guard remainingPixels >= 0 else {
+        throw Diagnostic("Reference images exceed the 64 megapixel budget")
+      }
+      images[url] = image
+      return image
+    }
   }
 
   func load(_ path: String) throws -> Model {

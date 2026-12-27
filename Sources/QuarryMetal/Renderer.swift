@@ -68,7 +68,9 @@ public struct DrawMesh {
   public let format: MTLPixelFormat = .bgra8Unorm_srgb
   public let depthFormat: MTLPixelFormat = .depth32Float
   private let queue: MTLCommandQueue
-  private let surface, background, shadow: MTLRenderPipelineState
+  private let surface, background, shadow, reference: MTLRenderPipelineState
+  private let silhouette, contour: MTLRenderPipelineState
+  private var mask: MTLTexture?
   private let depth: MTLDepthStencilState
   private let shadowMap: MTLTexture
 
@@ -83,23 +85,40 @@ public struct DrawMesh {
       throw Diagnostic("Missing Metal shader resource. Rebuild Quarry with make.")
     }
     let source = try String(contentsOf: url, encoding: .utf8)
-    let lib = try gpu.makeLibrary(source: source, options: nil)
+    let options = MTLCompileOptions()
+    if gpu.supportsShaderBarycentricCoordinates {
+      options.preprocessorMacros = ["USE_BARYCENTRIC": NSNumber(value: 1)]
+    }
+    let lib = try gpu.makeLibrary(source: source, options: options)
     func pipeline(_ name: String, _ count: Int, _ color: MTLPixelFormat) throws
       -> MTLRenderPipelineState
     {
       let descriptor = MTLRenderPipelineDescriptor()
       descriptor.label = name
-      descriptor.vertexFunction = lib.makeFunction(name: name + "Vertex")
+      let screen = name == "reference" || name == "contour"
+      descriptor.vertexFunction = lib.makeFunction(
+        name: screen ? "backgroundVertex" : name + "Vertex")
+      if screen {
+        let attachment = descriptor.colorAttachments[0]!
+        attachment.isBlendingEnabled = true
+        attachment.sourceRGBBlendFactor = .sourceAlpha
+        attachment.destinationRGBBlendFactor = .oneMinusSourceAlpha
+        attachment.sourceAlphaBlendFactor = .one
+        attachment.destinationAlphaBlendFactor = .oneMinusSourceAlpha
+      }
       if color != .invalid {
         descriptor.fragmentFunction = lib.makeFunction(name: name + "Fragment")
         descriptor.colorAttachments[0].pixelFormat = color
       }
-      descriptor.depthAttachmentPixelFormat = .depth32Float
+      descriptor.depthAttachmentPixelFormat = name == "silhouette" ? .invalid : .depth32Float
       descriptor.rasterSampleCount = count
       return try gpu.makeRenderPipelineState(descriptor: descriptor)
     }
     surface = try pipeline("surface", samples, format)
     background = try pipeline("background", samples, format)
+    reference = try pipeline("reference", samples, format)
+    silhouette = try pipeline("silhouette", 1, .r8Unorm)
+    contour = try pipeline("contour", samples, format)
     shadow = try pipeline("shadow", 1, .invalid)
 
     let desc = MTLDepthStencilDescriptor()
@@ -118,20 +137,54 @@ public struct DrawMesh {
     shadowMap = map
   }
 
+  // Project opaque triangles without shading or depth. The union gives the
+  // visible silhouette including holes, independent of normals and materials.
+  private func silhouetteMask(
+    _ mesh: DrawMesh, matrix: simd_float4x4,
+    target: MTLTexture, commands: MTLCommandBuffer
+  ) throws -> MTLTexture {
+    if mask?.width != target.width || mask?.height != target.height {
+      let descriptor = MTLTextureDescriptor.texture2DDescriptor(
+        pixelFormat: .r8Unorm, width: target.width, height: target.height, mipmapped: false)
+      descriptor.storageMode = .private
+      descriptor.usage = [.renderTarget, .shaderRead]
+      mask = device.makeTexture(descriptor: descriptor)
+    }
+    guard let mask else { throw Diagnostic("Could not allocate contour mask") }
+    let pass = MTLRenderPassDescriptor()
+    pass.colorAttachments[0].texture = mask
+    pass.colorAttachments[0].loadAction = .clear
+    pass.colorAttachments[0].storeAction = .store
+    guard let encoder = commands.makeRenderCommandEncoder(descriptor: pass) else {
+      throw Diagnostic("Could not start contour pass")
+    }
+    var projection = matrix
+    encoder.setRenderPipelineState(silhouette)
+    encoder.setVertexBytes(&projection, length: MemoryLayout<simd_float4x4>.stride, index: 1)
+    mesh.draw(encoder)
+    encoder.endEncoding()
+    return mask
+  }
+
   /// The caller presents or reads the result after encoding. Metal retains
   /// the previous mesh until its command buffer has finished executing.
   public func encode(
-    _ mesh: DrawMesh, camera: Camera, showGrid: Bool,
+    _ mesh: DrawMesh, camera: Camera, showGrid: Bool, overlay: Overlay? = nil,
     pass: MTLRenderPassDescriptor
   ) throws -> MTLCommandBuffer {
     guard let target = pass.colorAttachments[0].texture, let commands = queue.makeCommandBuffer()
     else {
       throw Diagnostic("Metal framebuffer unavailable")
     }
+    let mapping = try overlay?.mapping(camera: camera, width: target.width, height: target.height)
     var frame = Frame(
       camera: camera, aspect: Float(target.width) / Float(target.height),
       bounds: mesh.bounds, showGrid: showGrid)
     let size = MemoryLayout<Frame>.stride
+    let outline =
+      overlay?.contour == true
+      ? try silhouetteMask(mesh, matrix: frame.viewProjection, target: target, commands: commands)
+      : nil
     let shadowPass = MTLRenderPassDescriptor()
     shadowPass.depthAttachment.texture = shadowMap
     shadowPass.depthAttachment.loadAction = .clear
@@ -159,7 +212,25 @@ public struct DrawMesh {
     encoder.setRenderPipelineState(surface)
     encoder.setDepthStencilState(depth)
     encoder.setVertexBytes(&frame, length: size, index: 1)
+    if device.supportsShaderBarycentricCoordinates {
+      encoder.setFragmentBuffer(mesh.vertices, offset: 0, index: 2)
+      encoder.setFragmentBuffer(mesh.indices, offset: 0, index: 3)
+    }
     mesh.draw(encoder)
+    if let overlay, let mapping, overlay.opacity > 0 {
+      var parameters = SIMD4(mapping.topLeft.x, mapping.topLeft.y, mapping.step, overlay.opacity)
+      encoder.setRenderPipelineState(reference)
+      encoder.setDepthStencilState(nil)
+      encoder.setFragmentBytes(&parameters, length: MemoryLayout<SIMD4<Float>>.stride, index: 0)
+      encoder.setFragmentTexture(overlay.texture, index: 1)
+      encoder.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: 3)
+    }
+    if let outline {
+      encoder.setRenderPipelineState(contour)
+      encoder.setDepthStencilState(nil)
+      encoder.setFragmentTexture(outline, index: 1)
+      encoder.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: 3)
+    }
     encoder.endEncoding()
     return commands
   }

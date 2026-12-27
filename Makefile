@@ -46,3 +46,17 @@ local/plain-base.glb: local/plain-base.blend scripts/export-plain-base.py
 .PHONY: face
 face: build plain-base
 	.build/$(CONFIG)/quarry view examples/plain-face.qr --frame-mm 0,1415,0,258
+
+.PHONY: reference lily
+reference: build plain-base
+	.build/$(CONFIG)/quarry view examples/lily-reference.qr
+
+local/lily.glb: local/lily.blend scripts/export-plain-base.py
+	"$(BLENDER)" -b --factory-startup --disable-autoexec "$<" --python-exit-code 1 --python scripts/export-plain-base.py -- "$@" --lily
+
+# Seed the local document once. Never overwrite subsequent modeling edits.
+local/lily-reference.qr:
+	sed 's|plain-base.glb|lily.glb|' examples/lily-reference.qr > "$@"
+
+lily: build local/lily.glb local/lily-reference.qr
+	.build/$(CONFIG)/quarry view local/lily-reference.qr

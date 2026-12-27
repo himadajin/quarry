@@ -43,9 +43,31 @@ public struct Camera: Sendable {
   /// Keep the orientation, independently fix the center and vertical field.
   public mutating func frameDetail(_ detail: DetailFrame) {
     target = detail.center
+    setHeight(detail.height)
+  }
+
+  private mutating func setHeight(_ height: Float) {
     orthographic = true
-    fitDistance = detail.height / (2 * tan(Self.fieldOfView / 2))
+    fitDistance = height / (2 * tan(Self.fieldOfView / 2))
     distance = fitDistance
+  }
+
+  /// Fit the image, never the model. Letterboxing is symmetric in either axis.
+  public mutating func frameReference(_ reference: Reference, aspect: Float) {
+    let d = reference.direction
+    yaw = atan2(-d.x, -d.z)
+    pitch = atan2(-d.y, hypot(d.x, d.z))
+    target = reference.unproject(reference.size / 2)
+    setHeight(max(reference.size.y, reference.size.x / aspect) * reference.scale)
+  }
+
+  public func mapping(_ reference: Reference, size: SIMD2<Float>) throws -> ReferenceMapping {
+    guard orthographic, length(forward - reference.direction) < 1e-5,
+      length(right - reference.right) < 1e-5, size.min() > 0
+    else { throw Diagnostic("Camera is not aligned with reference '\(reference.name)'") }
+    let step = 2 * distance * tan(Self.fieldOfView / 2) / (size.y * reference.scale)
+    let topLeft = reference.project(target) - size * (step * 0.5)
+    return ReferenceMapping(reference, topLeft: topLeft, step: step)
   }
 
   public mutating func orbit(dx: Float, dy: Float) {

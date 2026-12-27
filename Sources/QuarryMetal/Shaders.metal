@@ -45,14 +45,44 @@ struct Surface {
     float3 normal;
     float3 color;
 };
+#ifdef USE_BARYCENTRIC
+// Explicit interpolation avoids run-to-run shading differences on narrow
+// triangles (hair, ribbons and pleats) seen with implicit Metal varyings.
+vertex float4 surfaceVertex(uint id [[vertex_id]], device const Vertex *vertices [[buffer(0)]],
+                            constant Frame &frame [[buffer(1)]]) {
+    return frame.viewProjection * float4(vertices[id].position, 1);
+}
+#else
 vertex Surface surfaceVertex(uint id [[vertex_id]], device const Vertex *vertices [[buffer(0)]],
                              constant Frame &frame [[buffer(1)]]) {
     Vertex v = vertices[id];
     return { frame.viewProjection * float4(v.position, 1), v.position, v.normal, v.color };
 }
+#endif
 
-fragment float4 surfaceFragment(Surface in [[stage_in]], constant Frame &frame [[buffer(1)]],
+fragment float4 surfaceFragment(
+#ifdef USE_BARYCENTRIC
+                                uint triangle [[primitive_id]], float3 w [[barycentric_coord]],
+                                device const Vertex *vertices [[buffer(2)]],
+                                device const uint *indices [[buffer(3)]],
+#else
+                                Surface in [[stage_in]],
+#endif
+                                constant Frame &frame [[buffer(1)]],
                                 depth2d<float> map [[texture(0)]]) {
+#ifdef USE_BARYCENTRIC
+    Vertex a = vertices[indices[triangle * 3]];
+    Vertex b = vertices[indices[triangle * 3 + 1]];
+    Vertex c = vertices[indices[triangle * 3 + 2]];
+    // The pixel center can be outside a partly covered triangle under MSAA.
+    // Keep weights convex at those edges instead of extrapolating attributes.
+    w = max(w, 0.0f);
+    w /= w.x + w.y + w.z;
+    Surface in;
+    in.normal = w.x * float3(a.normal) + w.y * float3(b.normal) + w.z * float3(c.normal);
+    in.world = w.x * float3(a.position) + w.y * float3(b.position) + w.z * float3(c.position);
+    in.color = w.x * float3(a.color) + w.y * float3(b.color) + w.z * float3(c.color);
+#endif
     float3 n = normalize(in.normal);
     float3 v = frame.eye.w > 0 ? -frame.forward.xyz : normalize(frame.eye.xyz - in.world);
     float3 l = frame.light.xyz;
@@ -99,4 +129,43 @@ fragment float4 backgroundFragment(Background in [[stage_in]], constant Frame &f
     float shadow = 1.0 - visibility(point, frame, map, 1.4);
     sky *= 1.0 - 0.6 * shadow;
     return float4(sky, 1);
+}
+
+// Full-screen pass in drawable pixels. The camera supplies the inverse crop
+// and zoom, so resizing and Retina backing scales cannot stretch the image.
+fragment float4 referenceFragment(Background in [[stage_in]],
+                                  constant float4 &mapping [[buffer(0)]],
+                                  texture2d<float> photo [[texture(1)]]) {
+    float2 pixel = mapping.xy + in.position.xy * mapping.z;
+    float2 size = float2(photo.get_width(), photo.get_height());
+    if (any(pixel < 0) || any(pixel >= size)) discard_fragment();
+    constexpr sampler smp(filter::linear, address::clamp_to_edge);
+    float4 rgba = photo.sample(smp, pixel / size);
+    float3 c = saturate(rgba.rgb / max(1e-6f, rgba.a));
+    float3 rgb = select(c / 12.92f, pow((c + 0.055f) / 1.055f, float3(2.4f)), c > 0.04045f);
+    return float4(rgb, rgba.a * mapping.w);
+}
+
+vertex float4 silhouetteVertex(uint id [[vertex_id]], device const Vertex *vertices [[buffer(0)]],
+                               constant float4x4 &projection [[buffer(1)]]) {
+    return projection * float4(vertices[id].position, 1);
+}
+
+fragment float silhouetteFragment() { return 1; }
+
+fragment float4 contourFragment(Background in [[stage_in]], texture2d<float> mask [[texture(1)]]) {
+    constexpr sampler smp(coord::pixel, filter::nearest, address::clamp_to_edge);
+    float2 p = in.position.xy;
+    float center = mask.sample(smp, p).r;
+    float neighbors = 0;
+    for (int y = -1; y <= 1; ++y) {
+        for (int x = -1; x <= 1; ++x) {
+            neighbors += abs(center - mask.sample(smp, p + float2(x, y)).r);
+        }
+    }
+    if (neighbors == 0) discard_fragment();
+    // An inner vermilion stroke and dark outer keyline work on both light
+    // and dark source photographs. Internal triangle edges never appear.
+    float3 color = center > 0 ? float3(1, 0.065, 0.009) : float3(0.16, 0.006, 0.008);
+    return float4(color, min(1.0f, neighbors / 3.0f));
 }

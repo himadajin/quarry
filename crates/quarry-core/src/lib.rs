@@ -4,11 +4,13 @@
 mod check;
 mod eval;
 mod geometry;
+mod reference;
 mod syntax;
 mod topology;
 
 pub use check::Program;
 pub use geometry::{RenderMesh, Vertex};
+pub use reference::Reference;
 use std::fmt;
 pub use topology::MeshPart;
 
@@ -53,6 +55,11 @@ pub fn compile(source: &str) -> Result<Program> {
 }
 
 impl Program {
+    /// Evaluate the optional camera entry point without loading geometry or images.
+    pub fn references(&self) -> Result<Vec<std::sync::Arc<Reference>>> {
+        eval::references(self)
+    }
+
     /// Evaluate main's defaults and materialize only its output meshes.
     pub fn evaluate(&self) -> Result<RenderMesh> {
         self.evaluate_with(|_| Err("no mesh resolver configured".to_string()))

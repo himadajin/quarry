@@ -1,6 +1,6 @@
 use crate::{
-    Location, Result,
-    check::{Builtin, Expr, Op, Program},
+    Location, Reference, Result,
+    check::{Builtin, Expr, Op, Program, Type},
     geometry::{Edit, Graph, Node, NodeId, Primitive, RenderMesh, Selector},
 };
 use std::sync::Arc;
@@ -8,6 +8,9 @@ use std::sync::Arc;
 #[derive(Clone)]
 enum Value {
     Text(Arc<str>),
+    Pair([f32; 2]),
+    Reference(Arc<Reference>),
+    References(Arc<[Arc<Reference>]>),
     Int(i64),
     Float(f64),
     Triple([f32; 3]),
@@ -17,6 +20,18 @@ enum Value {
 }
 
 impl Value {
+    fn pair(&self) -> [f32; 2] {
+        let Self::Pair(p) = self else {
+            unreachable!("checked Vec2")
+        };
+        *p
+    }
+    fn reference(&self) -> &Arc<Reference> {
+        let Self::Reference(r) = self else {
+            unreachable!("checked Reference")
+        };
+        r
+    }
     fn scalar(&self) -> f64 {
         match self {
             Self::Float(v) => *v,
@@ -49,15 +64,30 @@ impl Value {
     }
 }
 
+pub(crate) fn references(program: &Program) -> Result<Vec<Arc<Reference>>> {
+    let Some(entry) = program.references else {
+        return Ok(vec![]);
+    };
+    let at = program.functions[entry].at;
+    let refs = match Eval::new(program).function(entry, &[], &[], 0, at)? {
+        Value::References(refs) => refs.to_vec(),
+        Value::Reference(r) => vec![r],
+        _ => unreachable!("checked references return type"),
+    };
+    let mut names = std::collections::HashSet::new();
+    for r in &refs {
+        if !names.insert(r.name.as_ref()) {
+            return Err(r.at.error(format!("duplicate reference name '{}'", r.name)));
+        }
+    }
+    Ok(refs)
+}
+
 pub(crate) fn evaluate(
     program: &Program,
     load: &mut crate::geometry::Resolver<'_>,
 ) -> Result<RenderMesh> {
-    let mut eval = Eval {
-        program,
-        graph: Graph::default(),
-        remaining: 100_000,
-    };
+    let mut eval = Eval::new(program);
     let main = &program.functions[program.main];
     let value = eval.function(program.main, &[], &[], 0, main.at)?;
     let roots = match &value {
@@ -74,7 +104,15 @@ struct Eval<'a> {
     remaining: usize,
 }
 
-impl Eval<'_> {
+impl<'a> Eval<'a> {
+    fn new(program: &'a Program) -> Self {
+        Self {
+            program,
+            graph: Graph::default(),
+            remaining: 100_000,
+        }
+    }
+
     fn function(
         &mut self,
         id: usize,
@@ -166,6 +204,13 @@ impl Eval<'_> {
                     _ => unreachable!(),
                 }
             }
+            Op::List(items) if e.ty == Type::References => {
+                let mut refs = Vec::with_capacity(items.len());
+                for item in items {
+                    refs.push(self.expr(item, locals, child)?.reference().clone());
+                }
+                Value::References(refs.into())
+            }
             Op::List(items) => {
                 let mut ids = Vec::with_capacity(items.len());
                 for item in items {
@@ -185,6 +230,11 @@ impl Eval<'_> {
         if matches!(value, Value::Float(n) if !n.is_finite()) {
             return Err(at.error("non-finite Float"));
         }
+        if matches!(value, Value::Pair(p) if !p.into_iter().all(f32::is_finite))
+            || matches!(value, Value::Triple(p) if !p.into_iter().all(f32::is_finite))
+        {
+            return Err(at.error("component out of range"));
+        }
         Ok(value)
     }
 
@@ -192,6 +242,49 @@ impl Eval<'_> {
         use Builtin::*;
         let number = |i: usize| v[i].scalar() as f32;
         let node = match kind {
+            Pair => return Ok(Value::Pair([number(0), number(1)])),
+            ImagePath => {
+                if v[0].text().trim().is_empty() {
+                    return Err(at.error("expected an image path"));
+                }
+                return Ok(v[0].clone());
+            }
+            Orthographic | OrthographicHeight => {
+                let direction = v[1].triple();
+                let origin = v[2].pair();
+                let (scale, label) = if matches!(kind, OrthographicHeight) {
+                    if direction[1] != 0. {
+                        return Err(
+                            at.error("height calibration requires a horizontal view direction")
+                        );
+                    }
+                    let span = origin[1] - number(3);
+                    if !(span > 0. && span.is_finite()) {
+                        return Err(
+                            at.error("reference top must be above the floor (top < origin.y)")
+                        );
+                    }
+                    (number(4) / span, 5)
+                } else {
+                    (number(3), 4)
+                };
+                let r = Reference::new(
+                    v[0].text(),
+                    direction,
+                    origin,
+                    scale,
+                    v.get(label).map(Value::text),
+                    at,
+                )?;
+                return Ok(Value::Reference(Arc::new(r)));
+            }
+            Project => return Ok(Value::Pair(v[0].reference().project(v[1].triple()))),
+            Unproject => {
+                let depth = v.get(2).map_or(0., |n| n.scalar() as f32);
+                return Ok(Value::Triple(
+                    v[0].reference().unproject(v[1].pair(), depth),
+                ));
+            }
             LoadMesh => Node::Asset(v[0].text()),
             SelectPart | SelectMaterial | SelectSphere | SelectEllipsoid => {
                 let selector = match kind {
@@ -229,9 +322,6 @@ impl Eval<'_> {
             Degrees => return Ok(Value::Float(v[0].scalar().to_radians())),
             Vector | Rgb => {
                 let triple = [number(0), number(1), number(2)];
-                if triple.iter().any(|x| !x.is_finite()) {
-                    return Err(at.error("component out of range"));
-                }
                 if matches!(kind, Rgb) && triple.iter().any(|x| !(0.0..=1.0).contains(x)) {
                     return Err(at.error("Color components must be in 0...1"));
                 }

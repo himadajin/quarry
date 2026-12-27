@@ -2,6 +2,40 @@
 
 Reference は、制作資料をモデルと同じ視点で比較し、画像上の指示を造形に使うための機能です。[Lily の制作工程](lily-benchmark.md)では、服の輪郭、顔の比率、毛束の制御点に同じ位置合わせを使えます。
 
+## M8 で使える機能
+
+`main` は今まで通り形状を返します。引数のない通常の関数 `references` を定義すると、戻り値の `Reference` または `[Reference]` をビューワーが順番に表示できます。専用の構文はありません。次は [Scout の作例](../examples/reference.qr)と同じ画像上で頭の中心を指定する例です。
+
+```rust
+fn front() -> Reference {
+    orthographic(image("scout-front.png"), direction: Vec3(0, 0, -1),
+                 origin: Vec2(132, 326), scale: mm(0.5), name: "front")
+}
+
+fn references() -> Reference { front() }
+
+fn main() -> Mesh {
+    let center: Vec3 = front().unproject(Vec2(132, 164))
+    sphere(mm(42)).translate(center)
+}
+```
+
+| 関数 | 結果 |
+|---|---|
+| `image(path: String)` | `Image`。パスはソースファイルのディレクトリを基準に解決する |
+| `orthographic(image, direction, origin, scale, name)` | `Reference`。視線を正規化し、ワールド原点に対応する `Vec2` と 1 px 当たりの長さで位置を固定する |
+| `orthographic_height(image, direction, origin, top, height, name)` | `Reference`。水平な視線に限り、上端の v 座標と実際の高さから縮尺を計算する |
+| `project(reference, point: Vec3)` | `Vec2`。元画像上の座標を返す。画像の外にあっても切り詰めない |
+| `unproject(reference, pixel: Vec2, depth: Float)` | `Vec3`。視線に垂直な平面上の点を返す。既定値 0 は原点を通る平面、正の値はカメラ側 |
+
+`name` は省略すると拡張子を除いたファイル名になります。公開する画像の名前は一意にします。高さによる指定では `top` が床より上、`height` が正の値であることが必要です。直接指定では斜めからの視線も使えます。画像の上を決めるため、+Y に平行な視線は使えません。
+
+正面の `(132, 164)` はこの例で `(0, 81, 0)` mm です。奥行きはこの画像だけでは決まりません。例えば `depth: mm(15)` なら、投影位置を保ったまま +Z に 15 mm 移動します。画像の拡大、パン、表示濃度の変更はこの計算に影響しません。
+
+[ビューワーと CLI](../README.md#reference-で参考画像と重ねる)では `--reference` で登録名を選び、`--contour` でモデルの輪郭を重ねられます。画素座標の逆変換は `look` の `mapping` と画面下の座標表示で共通です。[Lily の4方向](../examples/lily-reference.qr)は以下の表の値をそのまま使います。ポーズ、髪型、体型の違いは維持します。
+
+以下には将来の設計も含みます。M8 は静止画の正投影、指定平面への投影、目視での比較までです。メッシュとの交差、画像上の注釈の保存、輪郭の自動抽出や誤差測定は含みません。
+
 ## 合意した範囲
 
 - 参考画像に対応するカメラを保存し、モデル単体、重ね合わせ、輪郭の差を同じ条件で確認できるようにします。

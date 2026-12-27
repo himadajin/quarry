@@ -21,15 +21,33 @@ public struct Bounds: Equatable, Sendable {
 
 // The handle owns immutable Rust storage. The only mutation is its destruction
 // after the last reader, including any in-progress withBuffers call, has left.
-public final class Model: @unchecked Sendable {
-  private let handle: OpaquePointer
-  private let mesh: QrMesh
-  public let bounds: Bounds
+public final class Model: Sendable {
+  final class Geometry: @unchecked Sendable {
+    let handle: OpaquePointer
+    let mesh: QrMesh
+    let imported: Bool
+    init(_ handle: OpaquePointer, imported: Bool) {
+      self.handle = handle
+      self.imported = imported
+      mesh = qr_mesh(handle)
+    }
+    deinit { qr_free(handle) }
+  }
+
+  let geometry: Geometry
+  private var mesh: QrMesh { geometry.mesh }
+  public let references: [Reference]
+  public var bounds: Bounds {
+    let a = mesh.minimum
+    let b = mesh.maximum
+    return Bounds(minimum: SIMD3(a.0, a.1, a.2), maximum: SIMD3(b.0, b.1, b.2))
+  }
   public var vertexCount: Int { mesh.vertex_count }
   public var editVertexCount: Int { mesh.edit_count }
   public var triangleCount: Int { mesh.index_count / 3 }
 
-  public let imported: Bool
+  public var imported: Bool { geometry.imported }
+  public func sharesGeometry(with other: Model) -> Bool { geometry === other.geometry }
 
   public static func check(_ data: Data) throws {
     let handle = try compile(data, evaluate: false, assets: nil)
@@ -40,7 +58,9 @@ public final class Model: @unchecked Sendable {
     try self.init(data, file: file, assets: file.map { Assets(file: $0) })
   }
 
-  init(_ data: Data, file: URL?, assets: Assets?) throws {
+  convenience init(_ data: Data, file: URL?, assets: Assets?) throws {
+    let handle: OpaquePointer
+    let imported: Bool
     if file?.pathExtension.lowercased() == "glb" {
       let scene = try GLB(data)
       var labels: [UInt8] = []
@@ -61,10 +81,18 @@ public final class Model: @unchecked Sendable {
       handle = try Self.compile(data, evaluate: true, assets: assets)
       imported = assets?.loaded.isEmpty == false
     }
-    mesh = qr_mesh(handle)
-    let a = mesh.minimum
-    let b = mesh.maximum
-    bounds = Bounds(minimum: SIMD3(a.0, a.1, a.2), maximum: SIMD3(b.0, b.1, b.2))
+    try self.init(geometry: Geometry(handle, imported: imported), assets: assets)
+  }
+
+  init(geometry: Geometry, assets: Assets?) throws {
+    self.geometry = geometry
+    references = try (0..<qr_reference_count(geometry.handle)).map { index in
+      var raw = QrReference()
+      guard qr_reference(geometry.handle, index, &raw) else {
+        throw Diagnostic("Invalid reference")
+      }
+      return try Reference(raw, assets: assets)
+    }
   }
 
   private static func compile(_ data: Data, evaluate: Bool, assets: Assets?) throws -> OpaquePointer
@@ -77,7 +105,7 @@ public final class Model: @unchecked Sendable {
         ) { context, path in
           guard let context, let path else { return nil }
           let assets = Unmanaged<Assets>.fromOpaque(context).takeUnretainedValue()
-          do { return try assets.load(String(cString: path)).handle } catch {
+          do { return try assets.load(String(cString: path)).geometry.handle } catch {
             assets.failure = String(describing: error)
             return nil
           }
@@ -122,5 +150,4 @@ public final class Model: @unchecked Sendable {
     }
   }
 
-  deinit { qr_free(handle) }
 }

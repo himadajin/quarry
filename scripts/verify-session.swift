@@ -37,6 +37,15 @@ struct Result: Decodable {
   let image: String?
   let error: String?
   let frameMM: [Float]?
+  let reference: String?
+  let opacity: Float?
+  let contour: Bool?
+  let mapping: Mapping?
+  struct Mapping: Decodable {
+    let topLeft: [Float]
+    let step: Float
+    let direction: [Float]
+  }
 }
 
 func verify() throws {
@@ -74,14 +83,17 @@ func verify() throws {
 
   func look(
     _ revision: Int, expectedChannel: Int?, camera: String = "current",
-    detail: Bool = false, diagnostic: String = "expected Mesh"
+    detail: Bool = false, diagnostic: String = "expected Mesh",
+    reference: String? = nil, opacity: Float? = nil
   ) throws {
     let start = Date()
     let bytes = try run(
       [
         "look", file.path, "--camera", camera, "--width", "320",
         "--height", "240", "--output", image.path,
-      ] + (detail ? ["--frame-mm", "0,0,0,120"] : []),
+      ] + (detail ? ["--frame-mm", "0,0,0,120"] : [])
+        + (reference.map { ["--reference", $0] } ?? [])
+        + (opacity.map { ["--opacity", String($0)] } ?? []),
       status: expectedChannel == nil ? 1 : 0)
     let reply = try JSONDecoder().decode(Result.self, from: bytes)
     guard reply.session == active.session, reply.revision == revision else {
@@ -97,6 +109,12 @@ func verify() throws {
       return
     }
     if detail && reply.frameMM != [0, 0, 0, 120] { throw Failure("Wrong capture frame") }
+    if let reference {
+      guard reply.reference == reference, reply.opacity == opacity, let mapping = reply.mapping,
+        mapping.direction == (reference == "front" ? [0, 0, -1] : [-1, 0, 0]),
+        abs(mapping.step - 1) < 0.0001, mapping.topLeft.allSatisfy({ abs($0) < 0.001 })
+      else { throw Failure("Wrong reference or pixel mapping") }
+    }
     guard reply.error == nil, reply.displayedRevision == revision, reply.image == image.path,
       let source = CGImageSourceCreateWithURL(image as CFURL, nil),
       let decoded = CGImageSourceCreateImageAtIndex(source, 0, nil),
@@ -156,6 +174,62 @@ func verify() throws {
   try Data(selection.utf8).write(to: file, options: .atomic)
   try look(13, expectedChannel: 0, camera: "front", detail: true)
   guard try Data(contentsOf: image) == shown else { throw Failure("Non-deterministic deformation") }
+
+  // Two source cameras share one file. Swap its bytes immediately before look,
+  // then break and restore it without editing the model or reopening the viewer.
+  let photo = dir.appendingPathComponent("guide.png")
+  try shown.write(to: photo, options: .atomic)
+  let withReference = """
+    fn references() -> [Reference] {
+        let photo: Image = image("guide.png")
+        [orthographic(photo, Vec3(0,0,-1), Vec2(160,120), mm(1), name:"front"),
+         orthographic(photo, Vec3(-1,0,0), Vec2(160,120), mm(1), name:"left")]
+    }
+    fn main() -> Mesh { cube(mm(90)).paint(Color(0,1,0)) }
+    """
+  try Data(withReference.utf8).write(to: file, options: .atomic)
+  try look(14, expectedChannel: 0, reference: "front", opacity: 1)
+  try look(14, expectedChannel: 1, reference: "left", opacity: 0)
+  let green = try Data(contentsOf: image)
+  try previous.write(to: photo, options: .atomic)
+  try look(15, expectedChannel: 2, reference: "left", opacity: 1)
+  try look(15, expectedChannel: 1, reference: "left", opacity: 0)
+  guard try Data(contentsOf: image) == green else { throw Failure("Image changed the model") }
+  try Data("invalid".utf8).write(to: photo, options: .atomic)
+  try look(16, expectedChannel: nil, diagnostic: "guide.png")
+  guard try Data(contentsOf: image) == green else {
+    throw Failure("Stale image after reference error")
+  }
+  try shown.write(to: photo, options: .atomic)
+  try look(17, expectedChannel: 0, reference: "front", opacity: 1)
+  let same = try Data(contentsOf: image)
+  let outline = try run([
+    "look", file.path, "--reference", "left", "--contour", "--output", image.path,
+  ])
+  let reply = try JSONDecoder().decode(Result.self, from: outline)
+  guard reply.reference == "left", reply.contour == true, reply.opacity == 1,
+    reply.revision == 17, try Data(contentsOf: image) != same
+  else { throw Failure("Missing reference contour") }
+  let currentView = try run([
+    "look", file.path, "--width", "320", "--height", "240", "--output", image.path,
+  ])
+  let after = try JSONDecoder().decode(Result.self, from: currentView)
+  guard after.reference == "front", after.contour == false, after.opacity == 0.45 else {
+    throw Failure("Capture changed the visible reference")
+  }
+  let beforeError = try Data(contentsOf: image)
+  let missing = try run(
+    ["look", file.path, "--reference", "unknown", "--output", image.path], status: 1)
+  guard
+    try JSONDecoder().decode(Result.self, from: missing).error?.contains("Unknown reference")
+      == true,
+    try Data(contentsOf: image) == beforeError
+  else { throw Failure("Invalid view fell back to a different camera") }
+  let rejected = try run(
+    ["look", file.path, "--reference", "front", "--output", photo.path], status: 1)
+  guard try JSONDecoder().decode(Result.self, from: rejected).error?.contains("overwrite") == true,
+    try Data(contentsOf: photo) == shown
+  else { throw Failure("Overwrote a reference with the capture") }
 }
 
 do { try verify() } catch {

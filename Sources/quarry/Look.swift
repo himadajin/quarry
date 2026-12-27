@@ -25,26 +25,7 @@ extension Quarry {
       }
       file = URL(fileURLWithPath: sessions[0].file)
     }
-    var request = LookRequest(file: file)
-    var output: URL?
-    while let flag = options.popFirst() {
-      guard let value = options.popFirst() else { throw Diagnostic(usage) }
-      switch flag {
-      case "--frame-mm": request.frameMM = try DetailFrame(value)
-      case "--width": request.width = Int(value) ?? 0
-      case "--height": request.height = Int(value) ?? 0
-      case "--camera":
-        guard let angle = ViewAngle(rawValue: value) else { throw Diagnostic(usage) }
-        request.camera = angle
-      case "--output":
-        let url = URL(fileURLWithPath: value).standardizedFileURL
-        guard url.pathExtension.lowercased() == "png",
-          url.resolvingSymlinksInPath().path != request.file
-        else { throw Diagnostic("Specify a separate PNG file with --output") }
-        output = url
-      default: throw Diagnostic(usage)
-      }
-    }
+    let request = try Self.options("look", file: file, args: options)
     var response = try Session.look(request)
     guard response.error == nil, let path = response.image,
       response.revision != nil, response.revision == response.displayedRevision
@@ -56,7 +37,18 @@ extension Quarry {
       throw Diagnostic(
         "Viewer does not support --frame-mm. Reopen the file with the current build.")
     }
-    if let output {
+    if let name = request.reference, name != response.reference {
+      throw Diagnostic(
+        "Viewer did not return the requested reference. Reopen with the current build.")
+    }
+    if let amount = request.opacity, amount != response.opacity {
+      throw Diagnostic("Viewer did not apply the requested reference opacity.")
+    }
+    if request.contour == true && response.contour != true {
+      throw Diagnostic("Viewer does not support --contour. Reopen with the current build.")
+    }
+    if let destination = request.outputPath {
+      let output = URL(fileURLWithPath: destination)
       let temporary = URL(fileURLWithPath: path)
       try Data(contentsOf: temporary).write(to: output, options: .atomic)
       response.image = output.path

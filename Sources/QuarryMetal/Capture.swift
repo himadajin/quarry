@@ -8,7 +8,7 @@ import UniformTypeIdentifiers
 extension Renderer {
   public func capture(
     _ mesh: DrawMesh, camera: Camera, width: Int, height: Int,
-    showGrid: Bool = false
+    showGrid: Bool = false, overlay: Overlay? = nil
   ) throws -> CGImage {
     guard (1...8192).contains(width), (1...8192).contains(height),
       width * height <= 16_777_216
@@ -41,7 +41,8 @@ extension Renderer {
       color.storeAction = .store
     }
     pass.depthAttachment.texture = try texture(depthFormat, count: samples)
-    let commands = try encode(mesh, camera: camera, showGrid: showGrid, pass: pass)
+    let commands = try encode(
+      mesh, camera: camera, showGrid: showGrid, overlay: overlay, pass: pass)
     commands.commit()
     commands.waitUntilCompleted()
     if let error = commands.error { throw error }

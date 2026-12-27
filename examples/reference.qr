@@ -1,0 +1,21 @@
+// A blockout over a 264 x 352 px front view rendered from scout.qr.
+// The floor is at v = 326 and every source pixel spans half a millimeter.
+fn front() -> Reference {
+    orthographic(image("scout-front.png"), direction: Vec3(0, 0, -1),
+                 origin: Vec2(132, 326), scale: mm(0.5), name: "front")
+}
+
+fn references() -> Reference { front() }
+
+fn main(radius: Float = mm(38)) -> [Mesh] {
+    let r: Reference = front()
+    let shell: Mesh = sphere(radius).paint(Color(0.26, 0.74, 0.86))
+    let body: Mesh = cylinder(mm(24), mm(35))
+    let foot: Mesh = cuboid(Vec3(mm(25), mm(13), mm(33)))
+    [
+        shell.translate(r.unproject(Vec2(132, 164))),
+        body.translate(r.unproject(Vec2(132, 268))),
+        foot.translate(r.unproject(Vec2(100, 313), depth: mm(3))),
+        foot.translate(r.unproject(Vec2(164, 313), depth: mm(3))),
+    ]
+}

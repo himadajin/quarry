@@ -10,8 +10,12 @@ pub(crate) enum Type {
     String,
     Int,
     Float,
+    Vec2,
     Vec3,
     Color,
+    Image,
+    Reference,
+    References,
     Mesh,
     Meshes,
     Selection,
@@ -23,7 +27,11 @@ impl Type {
             "String" => Ok(Self::String),
             "Int" => Ok(Self::Int),
             "Float" => Ok(Self::Float),
+            "Vec2" => Ok(Self::Vec2),
             "Vec3" => Ok(Self::Vec3),
+            "Image" => Ok(Self::Image),
+            "Reference" => Ok(Self::Reference),
+            "[Reference]" => Ok(Self::References),
             "Color" => Ok(Self::Color),
             "Mesh" => Ok(Self::Mesh),
             "Selection" => Ok(Self::Selection),
@@ -38,10 +46,10 @@ impl Type {
 
 impl std::fmt::Display for Type {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        if *self == Self::Meshes {
-            f.write_str("[Mesh]")
-        } else {
-            write!(f, "{self:?}")
+        match self {
+            Self::Meshes => f.write_str("[Mesh]"),
+            Self::References => f.write_str("[Reference]"),
+            _ => write!(f, "{self:?}"),
         }
     }
 }
@@ -50,6 +58,7 @@ impl std::fmt::Display for Type {
 pub struct Program {
     pub(crate) functions: Vec<Function>,
     pub(crate) main: usize,
+    pub(crate) references: Option<usize>,
 }
 
 #[derive(Debug)]
@@ -84,6 +93,12 @@ pub(crate) enum Op {
 
 #[derive(Debug, Clone, Copy)]
 pub(crate) enum Builtin {
+    Pair,
+    ImagePath,
+    Orthographic,
+    OrthographicHeight,
+    Project,
+    Unproject,
     LoadMesh,
     SelectPart,
     SelectMaterial,
@@ -152,6 +167,45 @@ fn builtins<'a>() -> Signatures<'a> {
         );
     };
     add("load_mesh", LoadMesh, &[("path", String)], Mesh);
+    add("Vec2", Pair, &[("x", Float), ("y", Float)], Vec2);
+    add("image", ImagePath, &[("path", String)], Image);
+    add(
+        "orthographic",
+        Orthographic,
+        &[
+            ("image", Image),
+            ("direction", Vec3),
+            ("origin", Vec2),
+            ("scale", Float),
+            ("name", String),
+        ],
+        Reference,
+    );
+    add(
+        "orthographic_height",
+        OrthographicHeight,
+        &[
+            ("image", Image),
+            ("direction", Vec3),
+            ("origin", Vec2),
+            ("top", Float),
+            ("height", Float),
+            ("name", String),
+        ],
+        Reference,
+    );
+    add(
+        "project",
+        Project,
+        &[("reference", Reference), ("point", Vec3)],
+        Vec2,
+    );
+    add(
+        "unproject",
+        Unproject,
+        &[("reference", Reference), ("pixel", Vec2), ("depth", Float)],
+        Vec3,
+    );
     add("mm", Millimeters, &[("value", Float)], Float);
     add("cm", Centimeters, &[("value", Float)], Float);
     add("deg", Degrees, &[("value", Float)], Float);
@@ -264,9 +318,20 @@ fn builtins<'a>() -> Signatures<'a> {
         &[("mesh", Mesh), ("selection", Selection), ("color", Color)],
         Mesh,
     );
-    // The only optional native argument is the trailing core fraction.
-    for name in ["select_sphere", "select_ellipsoid"] {
-        map.get_mut(name).unwrap().params[3].optional = true;
+    // Native signatures have at most one trailing optional argument.
+    for name in [
+        "select_sphere",
+        "select_ellipsoid",
+        "orthographic",
+        "orthographic_height",
+        "unproject",
+    ] {
+        map.get_mut(name)
+            .unwrap()
+            .params
+            .last_mut()
+            .unwrap()
+            .optional = true;
     }
     map
 }
@@ -314,6 +379,20 @@ pub(crate) fn check(functions: Vec<syntax::Function<'_>>) -> Result<Program> {
             )));
         }
     }
+    let references = if let Some(sig) = signatures.get("references") {
+        let Target::User(id) = sig.target else {
+            unreachable!()
+        };
+        if !matches!(sig.result, Type::Reference | Type::References) || !sig.params.is_empty() {
+            return Err(functions[id]
+                .name
+                .at
+                .error("expected fn references() -> Reference or [Reference]"));
+        }
+        Some(id)
+    } else {
+        None
+    };
     let mut checked = Vec::new();
     for f in functions {
         let mut scope = Scope {
@@ -355,6 +434,7 @@ pub(crate) fn check(functions: Vec<syntax::Function<'_>>) -> Result<Program> {
     Ok(Program {
         functions: checked,
         main,
+        references,
     })
 }
 
@@ -362,6 +442,9 @@ impl Expr {
     fn expect(self, ty: Type) -> Result<Self> {
         if self.ty == ty {
             Ok(self)
+        } else if ty == Type::References && matches!(&self.op, Op::List(items) if items.is_empty())
+        {
+            Ok(Expr { ty, ..self })
         } else if ty == Type::Float && self.ty == Type::Int {
             Ok(Expr {
                 at: self.at,
@@ -465,9 +548,17 @@ impl<'a> Scope<'_, 'a> {
             Kind::List(items) => {
                 let items = items
                     .iter()
-                    .map(|e| self.expr(e)?.expect(Type::Mesh))
+                    .map(|e| self.expr(e))
+                    .collect::<Result<Vec<_>>>()?;
+                let (element, list) = match items.first().map(|x| x.ty) {
+                    Some(Type::Reference) => (Type::Reference, Type::References),
+                    _ => (Type::Mesh, Type::Meshes),
+                };
+                let items = items
+                    .into_iter()
+                    .map(|e| e.expect(element))
                     .collect::<Result<_>>()?;
-                (Type::Meshes, Op::List(items))
+                (list, Op::List(items))
             }
         };
         Ok(Expr { ty, at, op })

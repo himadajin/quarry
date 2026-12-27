@@ -2,7 +2,7 @@
 
 Quarry Language で書いた形状を macOS のビューワーで確認する 3D モデリングエンジンです。Codex がソースを保存すると、ビューワーが同じ視点でモデルを更新します。
 
-現在は [Prototype 0.1](docs/prototype-0.1.md) の M1〜M7 までを実装しています。言語処理系と形状計算は Rust、アプリケーションは Swift、描画は Metal です。
+現在は [Prototype 0.1](docs/prototype-0.1.md) の M1〜M8 までを実装しています。言語処理系と形状計算は Rust、アプリケーションは Swift、描画は Metal です。
 
 ## 起動
 
@@ -27,7 +27,7 @@ fn main(size: Float = mm(100)) -> Mesh {
 
 - `Live r2` は 2 回目の評価結果を表示中です。三角形数の隣はコンパイルと形状評価の時間です。保存通知の待ち時間や GPU の描画時間は含みません。
 - エラー時は最後に成功した版を `Showing r2` のように示し、失敗した版、ファイル名、行、列、診断を画面下部と標準エラー出力に表示します。修正を保存すると自動で復帰します。
-- ファイルが同じ内容で保存された場合は再評価しません。開いたファイルと、評価で参照する GLB を監視します。
+- ファイルが同じ内容で保存された場合は再評価しません。開いたファイル、評価で参照する GLB、公開した参考画像を監視します。
 
 ## ビューワーの操作
 
@@ -113,7 +113,41 @@ Codex は `main` のデフォルト値を変えるだけで形状を調整でき
 .build/release/quarry look examples/plain-face.qr --camera front --frame-mm 0,1415,0,258 --width 680 --height 780 --output face.png
 ```
 
-`--frame-mm X,Y,Z,HEIGHT` は中心座標と縦の撮影範囲を mm 単位で指定します。`view` と `render` では正面から、`look` では指定した向き（省略時は現在の向き）から正投影します。`look` の設定はビューワーのカメラに影響しません。`make face` では **F** で全体、**R** で顔に戻せます。
+`--frame-mm X,Y,Z,HEIGHT` は中心座標と縦の撮影範囲を mm 単位で指定します。Reference があればその向きを使います。通常の `view` と `render` では正面から、`look` では指定した向き（省略時は現在の向き）から正投影します。`look` の設定はビューワーのカメラに影響しません。`make face` では **F** で全体、**R** で顔に戻せます。
+
+## Reference で参考画像と重ねる
+
+まず `make view MODEL=examples/reference.qr` で [Scout の作例](examples/reference.qr)を開けます。リポジトリに同梱した画像を使います。画面下の **Model / Overlay / Image / Contour** で、同じ視点のまま形状、重ね合わせ、元画像、画像上のモデルの輪郭を切り替えます。**Contour** の赤い線はモデルを投影した境界です。
+
+| 操作 | 動作 |
+|---|---|
+| プルダウン、`[` / `]` | 登録した画像とカメラを切り替える |
+| スライダー、O | 画像の濃度を変える、モデル単体と直前の表示を切り替える |
+| C | 輪郭を表示する、重ね表示に戻す |
+| マウス移動 | 元画像の左上を原点にした画素座標を画面右下に表示する |
+| Shift + ドラッグ、スクロール | 画像と形状を同時に移動、拡大する |
+| ドラッグ、P、1 / 3 / 7 | 画像から離れてモデルを自由に確認する |
+| R | 選択した画像に戻り、表示範囲をリセットする |
+
+### Lily の4方向を比較する
+
+`local/lily-references/` に制作資料の `image-front.png`、`image-left.png`、`image-back.png`、`image-right.png` を置きます。4枚とも 1086 × 1448 px の原寸を使います。画像とキャラクターのデータは Git 管理外です。
+
+- `make reference` は [lily-reference.qr](examples/lily-reference.qr) で `local/plain-base.blend` の素体と比較します。T ポーズと資料の差を残します。
+- `make lily` は `local/lily.blend` の衣装付きモデルを静的な GLB に変換し、同じ位置合わせで開きます。初回だけ `local/lily-reference.qr` を作ります。Blender の輪郭線用の反転面は変換時に除き、材質の表示色を使います。元の .blend は保存しません。
+
+次の例は `make lily` のウィンドウを開いた状態で実行します。最後の `render` は単独でも使えます。
+
+```sh
+.build/release/quarry look local/lily-reference.qr --reference front --opacity 0 --output model.png
+.build/release/quarry look local/lily-reference.qr --reference front --opacity 0.45 --output overlay.png
+.build/release/quarry look local/lily-reference.qr --reference left --contour --frame-mm 0,1460,0,440 --height 830 --output profile.png
+.build/release/quarry render local/lily-reference.qr --reference back --contour --output back.png
+```
+
+`--reference NAME` は表示中の拡大率にかかわらず指定画像に合わせます。`view` と `render` は最初の画像、`look` は現在の表示が既定です。指定画像を撮影するときは元画像の寸法を使い、幅か高さだけを指定した場合は画像の縦横比を保ちます。両方を指定すると余白で調整します。`--frame-mm` があればその範囲を優先します。他のカメラ方向は同時に指定できません。
+
+`--opacity` は 0〜1 で、通常は 0.45、`--contour` では 1 が既定です。画像自体の透明度も反映します。`look` の JSON には画像名、濃度、輪郭の有無と `mapping` が入ります。撮影画像上の点 `p` は元画像の `mapping.topLeft + p * mapping.step` に対応します。[位置合わせの計算方法と関数](docs/reference.md)を参照してください。
 
 ## 起動中のビューワーから画像を取得する
 
@@ -137,7 +171,7 @@ Codex の実行環境によっては Unix ドメインソケットへの接続�
 - 1 ファイル内の `fn`、関数内の不変の `let`、末尾の式、`//` コメントが使えます。引数・戻り値・束縛に型が必須です。
 - `main` は `Mesh` または `[Mesh]` を返します。`main` の引数にはデフォルト値が必要です。ほかの関数では必須引数も使えます。
 - 位置引数、名前付き引数、定義順に評価するデフォルト引数、UFCS に対応します。`a.paint(tint)` は `paint(a, tint)` と同じです。関数名と同一関数内の束縛名はそれぞれ一意にします。
-- 型は `String`、`Int`、`Float`、`Vec3`、`Color`、`Mesh`、`[Mesh]`、`Selection` です。数値の四則演算、単項のマイナス、括弧が使えます。整数の除算も結果は `Float` です。
+- 型は `String`、`Int`、`Float`、`Vec2`、`Vec3`、`Color`、`Mesh`、`[Mesh]`、`Selection`、`Image`、`Reference`、`[Reference]` です。数値の四則演算、単項のマイナス、括弧が使えます。整数の除算も結果は `Float` です。
 - 長さは m、角度は rad、座標は右手系で +Y が上、+Z が正面です。プリミティブの中心は原点です。変形は記述順に適用されます。
 
 | 関数 | 意味 |
@@ -163,7 +197,7 @@ Codex の実行環境によっては Unix ドメインソケットへの接続�
 
 `a | b` は最大、`a & b` は最小、`a - b` は下限 0 の差、`!a` は反転、`a * b` は積です。スカラーとの積は 0〜1 に収めます。[変形の規則と作例](docs/character-deformation.md)も参照してください。
 
-[言語仕様草案](docs/language.md) には将来の機能も含みます。モジュール、クロージャ、一般の配列操作、Reference は未実装です。現在の描画用メッシュには 100 万頂点、200 万三角形の上限があります。
+[言語仕様草案](docs/language.md) には将来の機能も含みます。モジュール、クロージャ、一般の配列操作は未実装です。現在の描画用メッシュには 100 万頂点、200 万三角形の上限があります。
 
 ## テスト
 
