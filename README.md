@@ -2,7 +2,7 @@
 
 Quarry Language で書いた形状を macOS のビューワーで確認する 3D モデリングエンジンです。Codex がソースを保存すると、ビューワーが同じ視点でモデルを更新します。
 
-現在は [Prototype 0.1](docs/prototype-0.1.md) の M1〜M4 までを実装しています。言語処理系と形状計算は Rust、アプリケーションは Swift、描画は Metal です。
+現在は [Prototype 0.1](docs/prototype-0.1.md) の M1〜M5 までを実装しています。言語処理系と形状計算は Rust、アプリケーションは Swift、描画は Metal です。
 
 ## 起動
 
@@ -58,9 +58,26 @@ make render MODEL=examples/scout.qr PNG=output/scout.png
 .build/release/quarry view examples/scout.qr
 ```
 
-`check` はファイル中の全関数を静的に検査します。`render` はモデルを評価し、独立したカメラで全体を収めて指定した PNG を作成または置換します。出力先のディレクトリはあらかじめ用意します。起動中のビューワーのカメラを取得する機能は M5 以降です。
+`check` はファイル中の全関数を静的に検査します。`render` はモデルを評価し、独立したカメラで全体を収めて指定した PNG を作成または置換します。出力先のディレクトリはあらかじめ用意します。
 
 `make app` でローカル利用向けの `.build/Quarry.app` も作成できます。Finder から開いた場合は「Open Quarry Model…」で .qr を選びます。⌘O で別のファイルに切り替えられます。配布用の署名・公証は行いません。
+
+## 起動中のビューワーから画像を取得する
+
+`make view MODEL=examples/scout.qr` で開いたまま、Codex または別のターミナルから実行します。
+
+```sh
+.build/release/quarry sessions
+.build/release/quarry look examples/scout.qr --width 800 --output scout-live.png
+.build/release/quarry look examples/scout.qr --camera front
+```
+
+- `sessions` は起動中のファイル、セッション ID、プロセス ID を JSON 配列で返します。1 ファイルにつき 1 セッションです。接続可能なセッションが 1 つだけなら `quarry look` と省略できます。
+- `look` は保存通知を待たずにファイルを読み直します。保存が完了したらすぐ実行できます。成功時は標準出力の JSON から `image` の絶対パスを読みます。`--output` を省略すると、要求ごとに固有の一時 PNG を返します。不要になった画像は呼び出し側で削除してください。
+- 既定では現在の視点、投影、グリッド、描画サイズで撮影します。ウィンドウ枠やステータス表示は含みません。`--camera front|right|top` は撮影時だけ正投影に切り替えます。`--width` と `--height` の片方だけを指定すると画面の縦横比を保ちます。
+- `revision` は評価した版、`displayedRevision` は撮影時にビューワーが保持する正常な版です。版番号はセッション内で比較します。エラー時は終了コード 1 です。型エラーなどで最新の版を表示できない場合は JSON に `error` と版情報を返し、`image` を返しません。既存の出力ファイルは変更しません。
+
+Codex の実行環境によっては Unix ドメインソケットへの接続に許可が必要です。`Permission denied` が出た場合は `sessions` または `look` の実行に接続許可を与えてください。
 
 ## 現在使える Quarry Language
 
@@ -88,8 +105,11 @@ make render MODEL=examples/scout.qr PNG=output/scout.png
 cargo test --locked --workspace
 cargo clippy --workspace --all-targets -- -D warnings
 make test
+make test-live
 ```
 
 Rust のコアは `cargo test --locked -p quarry-core` だけで検証できます。`make test` は Rust と Swift の両方を検証します。Metal デバイスを取得できない環境では GPU のテストだけをスキップします。
+
+`make test-live` は macOS のデスクトップで一時的にビューワーを起動し、別プロセスの CLI から保存直後の版と PNG の画素、型エラー時の応答、修正後の復帰を検査します。
 
 実装の分担、メモリの所有権、保存時の動作は[アーキテクチャ](docs/architecture.md)を参照してください。

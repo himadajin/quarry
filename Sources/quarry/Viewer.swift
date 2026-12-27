@@ -17,6 +17,8 @@ import UniformTypeIdentifiers
   private let openButton = NSButton()
   private var source: LiveSource?
   private var displayedRevision: Int?
+  private var session: SessionServer?
+  private var lastFailure: String?
 
   static func run(file: URL?) throws {
     let app = NSApplication.shared
@@ -65,7 +67,10 @@ import UniformTypeIdentifiers
     window.center()
     window.makeKeyAndOrderFront(nil)
     if let initialFile {
-      open(initialFile)
+      do { try open(initialFile) } catch {
+        log(String(describing: error))
+        exit(1)
+      }
     } else {
       status.stringValue = "No model open"
       viewport.isHidden = true
@@ -79,12 +84,42 @@ import UniformTypeIdentifiers
     panel.title = "Open Quarry Model"
     panel.allowedContentTypes = [UTType(filenameExtension: "qr") ?? .plainText]
     panel.beginSheetModal(for: window) { [weak self] response in
-      if response == .OK, let file = panel.url { self?.open(file) }
+      if response == .OK, let file = panel.url {
+        do { try self?.open(file) } catch { self?.showError(String(describing: error)) }
+      }
     }
   }
 
-  private func open(_ file: URL) {
+  private func open(_ url: URL) throws {
+    let info = SessionInfo(file: url)
+    let file = URL(fileURLWithPath: info.file)
+    if window.representedURL == file { return }
+    let next = LiveSource(file: file) { [weak self] update in
+      self?.publish(update, file: file)
+    }
+    let server = try SessionServer(info: info) { [weak self, weak next] request in
+      var response = LookResponse(info)
+      do {
+        guard let self, let next else { throw Diagnostic("Session closed") }
+        let revision = try await next.refresh()
+        guard self.source === next, next.revision == revision else {
+          throw Diagnostic("Session changed during capture")
+        }
+        response.revision = revision
+        response.displayedRevision = self.displayedRevision
+        guard revision == self.displayedRevision else {
+          throw Diagnostic(self.lastFailure ?? "No model for this revision")
+        }
+        try await self.viewport.capture(request, response: &response)
+      } catch {
+        response.error = (error as? Diagnostic)?.description ?? error.localizedDescription
+      }
+      return response
+    }
     source?.stop()
+    source = next
+    session = server
+    lastFailure = nil
     displayedRevision = nil
     status.stringValue = "Loading…"
     status.textColor = .labelColor
@@ -94,14 +129,15 @@ import UniformTypeIdentifiers
     viewport.resetDocument()
     window.title = "Quarry — " + file.lastPathComponent
     window.representedURL = file
-    source = LiveSource(file: file) { [weak self] update in
-      self?.publish(update, file: file)
-    }
-    source?.start()
+    next.start()
+    log("Session \(info.session) for \(info.file)")
   }
 
   func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { true }
-  func applicationWillTerminate(_ notification: Notification) { source?.stop() }
+  func applicationWillTerminate(_ notification: Notification) {
+    session = nil
+    source?.stop()
+  }
 
   private func publish(_ update: Update, file: URL) {
     do {
@@ -112,6 +148,7 @@ import UniformTypeIdentifiers
         window.makeFirstResponder(viewport)
       }
       displayedRevision = update.revision
+      lastFailure = nil
       status.stringValue = "●  Live   r\(update.revision)"
       status.textColor = NSColor.systemMint
       let time = String(format: "%.2f ms", update.milliseconds)
@@ -124,6 +161,7 @@ import UniformTypeIdentifiers
       )
     } catch {
       let text = (error as? Diagnostic)?.description ?? error.localizedDescription
+      lastFailure = text
       let previous = displayedRevision.map { "Showing r\($0)" } ?? "No model yet"
       status.stringValue = "●  \(previous)"
       status.textColor = .systemOrange

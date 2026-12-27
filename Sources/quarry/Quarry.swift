@@ -8,6 +8,8 @@ enum Quarry {
     Usage:
       quarry view FILE.qr
       quarry check FILE.qr
+      quarry sessions
+      quarry look [FILE.qr] [--camera current|front|right|top] [--width N] [--height N] [--output FILE.png]
       quarry render FILE.qr --output FILE.png [--width N] [--height N]
     """
 
@@ -27,6 +29,14 @@ enum Quarry {
     }
     if args == ["--help"] || args == ["-h"] {
       print(usage)
+      return
+    }
+    if args == ["sessions"] {
+      try printJSON(Session.list())
+      return
+    }
+    if args.first == "look" {
+      try look(Array(args.dropFirst()))
       return
     }
     guard args.count >= 2 else { throw Diagnostic(usage) }

@@ -23,9 +23,10 @@ private actor Loader {
   }
 
   func read(_ url: URL, excluding previous: Snapshot?, compiler: LiveSource.Compiler)
-    -> (Snapshot, Result<Model, Diagnostic>, Double)?
+    throws -> (Snapshot, Result<Model, Diagnostic>, Double)?
   {
-    while !Task.isCancelled {
+    let deadline = ContinuousClock.now + .seconds(5)
+    while !Task.isCancelled, ContinuousClock.now < deadline {
       let snapshot = Snapshot(url)
       guard snapshot != previous else { return nil }
       let start = ContinuousClock.now
@@ -45,7 +46,7 @@ private actor Loader {
         return (snapshot, result, ms)
       }
     }
-    return nil
+    throw Diagnostic("Source changed continuously during evaluation")
   }
 }
 
@@ -73,7 +74,7 @@ private final class Watch {
   private let onUpdate: (Update) -> Void
   private let loader = Loader()
   private var previous: Loader.Snapshot?
-  private var revision = 0
+  public private(set) var revision = 0
   private var pending: Task<Void, Never>?
   private var documentWatch: Watch?
   private var fallback: Task<Void, Never>?
@@ -109,28 +110,42 @@ private final class Watch {
     previous = nil
   }
 
+  /// A look request must read the file even before the first vnode event.
+  /// If a concurrent refresh published while we were awaiting the loader,
+  /// compare against the new snapshot before attempting to publish anything.
+  public func refresh() async throws -> Int {
+    while fallback != nil {
+      try Task.checkCancellation()
+      let base = revision
+      let change = try await loader.read(file, excluding: previous, compiler: compiler)
+      try Task.checkCancellation()
+      guard fallback != nil else { break }
+      guard revision == base else { continue }
+      if let (snapshot, result, ms) = change {
+        previous = snapshot
+        revision += 1
+        onUpdate(Update(revision: revision, result: result, milliseconds: ms))
+      }
+      return revision
+    }
+    throw Diagnostic("Document closed during refresh")
+  }
+
   private func schedule(immediate: Bool = false) {
     guard fallback != nil else { return }
     pending?.cancel()
-    pending = Task { [weak self, loader, file, previous, compiler] in
+    pending = Task { [weak self] in
       if !immediate {
         do { try await Task.sleep(for: .milliseconds(20)) } catch { return }
       }
-      guard !Task.isCancelled else { return }
-      // Re-open the path, not the previous inode, after a rename.
-      // Only watch the directory while the file is missing. Changes to
-      // unrelated outputs must not keep cancelling the current build.
+      guard let self, !Task.isCancelled else { return }
+      defer { if !Task.isCancelled { self.pending = nil } }
+      // Watch the parent only while the target is missing. Re-open after rename.
       let notify: @MainActor @Sendable () -> Void = { [weak self] in self?.schedule() }
-      self?.documentWatch =
+      self.documentWatch =
         Watch(file, handler: notify)
         ?? Watch(file.deletingLastPathComponent(), handler: notify)
-      let change = await loader.read(file, excluding: previous, compiler: compiler)
-      guard let self, !Task.isCancelled else { return }
-      self.pending = nil
-      guard let (snapshot, result, ms) = change else { return }
-      self.previous = snapshot
-      self.revision += 1
-      self.onUpdate(Update(revision: self.revision, result: result, milliseconds: ms))
+      _ = try? await self.refresh()
     }
   }
 }

@@ -70,7 +70,7 @@ extension Renderer {
     return image
   }
 
-  public static func savePNG(_ image: CGImage, to url: URL) throws {
+  public nonisolated static func savePNG(_ image: CGImage, to url: URL) throws {
     let data = NSMutableData()
     guard
       let dest = CGImageDestinationCreateWithData(data, UTType.png.identifier as CFString, 1, nil)

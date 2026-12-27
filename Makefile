@@ -30,3 +30,7 @@ app: build
 	cp .build/$(CONFIG)/quarry $(CONTENTS)/MacOS/quarry
 	ditto .build/$(CONFIG)/Quarry_QuarryMetal.bundle $(CONTENTS)/Resources/Quarry_QuarryMetal.bundle
 	codesign --force --sign - .build/Quarry.app
+
+.PHONY: test-live
+test-live: build
+	swift scripts/verify-session.swift .build/$(CONFIG)/quarry

@@ -19,6 +19,31 @@ import XCTest
     Data("fn main() -> Mesh { cube(mm(\(size))) }".utf8)
   }
 
+  func testRefreshReadsSavedBytesWithoutWaitingForWatcher() async throws {
+    let file = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at: file) }
+    try source(100).write(to: file)
+    let watcher = LiveSource(file: file) { self.updates.append($0) }
+    watcher.start()
+    defer { watcher.stop() }
+    let first = try await watcher.refresh()
+    XCTAssertEqual(first, 1)
+    try source(200).write(to: file, options: .atomic)
+    let second = try await watcher.refresh()
+    XCTAssertEqual(second, 2)
+    XCTAssertEqual(try updates.last?.result.get().bounds.size.x, 0.2)
+    let unchanged = try await watcher.refresh()
+    XCTAssertEqual(unchanged, second)
+    try FileManager.default.removeItem(at: file)
+    let missing = try await watcher.refresh()
+    XCTAssertEqual(missing, 3)
+    XCTAssertThrowsError(try updates.last?.result.get())
+    try source(200).write(to: file, options: .atomic)
+    let restored = try await watcher.refresh()
+    XCTAssertEqual(restored, 4)
+    XCTAssertEqual(try updates.last?.result.get().bounds.size.x, 0.2)
+  }
+
   func testOverwriteReplaceErrorDeleteAndRecover() async throws {
     let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
     try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: false)

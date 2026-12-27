@@ -60,6 +60,40 @@ import QuarryMetal
     }
   }
 
+  // Hold the published mesh, pose and grid as one snapshot. Presets and
+  // output resolution never change the user's camera or drawable.
+  func capture(_ request: LookRequest, response: inout LookResponse) async throws {
+    guard let mesh else { throw Diagnostic("No model loaded") }
+    var pose = camera
+    if request.camera != .current {
+      pose.orthographic = true
+      pose.yaw = request.camera == .right ? .pi / 2 : 0
+      pose.pitch = request.camera == .top ? .pi / 2 : 0
+    }
+    let size = drawableSize
+    guard size.width > 0, size.height > 0 else { throw Diagnostic("Viewport has no size") }
+    for value in [request.width, request.height].compactMap({ $0 }) {
+      guard (1...8192).contains(value) else { throw Diagnostic("Size must be in 1...8192") }
+    }
+    let aspect = size.width / size.height
+    let width =
+      request.width ?? request.height.map { Int((CGFloat($0) * aspect).rounded()) }
+      ?? Int(size.width)
+    let height =
+      request.height ?? request.width.map { Int((CGFloat($0) / aspect).rounded()) }
+      ?? Int(size.height)
+    let image = try renderer.capture(
+      mesh, camera: pose, width: width, height: height, showGrid: showGrid)
+    let url = try Session.captureURL()
+    try await Task.detached(priority: .userInitiated) {
+      try Renderer.savePNG(image, to: url)
+    }.value
+    response.camera = request.camera
+    response.width = width
+    response.height = height
+    response.image = url.path
+  }
+
   func fit(padding: Float = 1.16) {
     guard let mesh else { return }
     let aspect = Float(max(bounds.width, 1) / max(bounds.height, 1))
