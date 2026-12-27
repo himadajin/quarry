@@ -60,3 +60,13 @@ local/lily-reference.qr:
 
 lily: build local/lily.glb local/lily-reference.qr
 	.build/$(CONFIG)/quarry view local/lily-reference.qr
+
+.PHONY: fringe fringe-lily
+fringe: build
+	.build/$(CONFIG)/quarry view examples/lily-fringe.qr --reference front --frame-mm 0,1460,0,350 --contour --opacity 0.55
+
+local/lily-fringe.qr:
+	sed -e 's/^fn main(/fn isolated(/' -e 's/^fn on_lily(/fn main(/' examples/lily-fringe.qr > "$@"
+
+fringe-lily: build local/lily.glb local/lily-fringe.qr
+	.build/$(CONFIG)/quarry view local/lily-fringe.qr --reference front --frame-mm 0,1460,0,350 --opacity 0

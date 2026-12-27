@@ -2,7 +2,7 @@
 
 Quarry Language で書いた形状を macOS のビューワーで確認する 3D モデリングエンジンです。Codex がソースを保存すると、ビューワーが同じ視点でモデルを更新します。
 
-現在は [Prototype 0.1](docs/prototype-0.1.md) の M1〜M8 までを実装しています。言語処理系と形状計算は Rust、アプリケーションは Swift、描画は Metal です。
+現在は [Prototype 0.1](docs/prototype-0.1.md) の M1〜M9 までを実装しています。言語処理系と形状計算は Rust、アプリケーションは Swift、描画は Metal です。
 
 ## 起動
 
@@ -149,6 +149,42 @@ Codex は `main` のデフォルト値を変えるだけで形状を調整でき
 
 `--opacity` は 0〜1 で、通常は 0.45、`--contour` では 1 が既定です。画像自体の透明度も反映します。`look` の JSON には画像名、濃度、輪郭の有無と `mapping` が入ります。撮影画像上の点 `p` は元画像の `mapping.topLeft + p * mapping.step` に対応します。[位置合わせの計算方法と関数](docs/reference.md)を参照してください。
 
+## 参考画像から前髪を1束作る
+
+外部素材なしで試すには `make view MODEL=examples/curve.qr` を使います。[この作例](examples/curve.qr)は空間上の4点から中心線を作り、幅、厚み、ねじれを指定して毛束にします。
+
+[Lily の前髪](examples/lily-fringe.qr)では、上記の `local/lily-references/` のうち正面と左右の3枚を使います。次のコマンドで顔を拡大し、生成した1束の輪郭だけを参考画像に重ねます。GLB は不要です。
+
+```sh
+make fringe
+```
+
+`[` / `]` で正面・側面、**Model** で毛束単体、**Contour** で画像と輪郭を確認できます。正面の元画像にある4点を指定し、頭部を包む補助曲面の手前側に投影しています。
+
+```rust
+fn fringe_path(offsets: [Float]) -> Curve {
+    let pixels: [Vec2] = [Vec2(536, 126), Vec2(502, 160), Vec2(484, 198), Vec2(480, 234)]
+    front().project_curve(hair_shell(), pixels, offsets)
+}
+
+fn main(tipDepth: Float = mm(0)) -> Mesh {
+    let path: Curve = fringe_path([0, 0, 0, tipDepth])
+    path.strand(widths: [mm(12), mm(26), mm(24), 0],
+                thicknesses: [mm(3), mm(9), mm(8), 0])
+}
+```
+
+- `tipDepth` を `mm(10)` にすると正面の毛先は (480, 234) px のまま、`left` では約 7.66 px 左へ動きます。幅と厚みは各点の**全幅と全厚**です。両方を 0 にした端は一点に閉じます。
+- 中心線を確認するときは `fn main() -> Curve { fringe_path([0, 0, 0, 0]) }` とします。投影できない点があると、画像名、1 始まりの点番号と元画像座標を報告します。[投影と断面の規則](docs/reference.md#5-ソースと再評価)も参照してください。
+- `make fringe-lily` は `local/lily.blend` から変換した衣装付きモデルに水色の1束を追加します。初回だけ `on_lily` をエントリーにした `local/lily-fringe.qr` を作ります。完成版の既存の髪に合わせ、最初の3点を 7、18、12 mm 手前へ出した例です。元の髪は残ります。側面は `right` から見ると確認できます。
+
+次の例は `make fringe` のビューワーから同じ範囲を撮影します。
+
+```sh
+.build/release/quarry look examples/lily-fringe.qr --reference front --frame-mm 0,1460,0,350 --contour --opacity 0.55 --output front.png
+.build/release/quarry look examples/lily-fringe.qr --reference left --frame-mm 0,1460,0,350 --contour --opacity 0.55 --output left.png
+```
+
 ## 起動中のビューワーから画像を取得する
 
 `make view MODEL=examples/scout.qr` で開いたまま、Codex または別のターミナルから実行します。
@@ -169,17 +205,21 @@ Codex の実行環境によっては Unix ドメインソケットへの接続�
 ## 現在使える Quarry Language
 
 - 1 ファイル内の `fn`、関数内の不変の `let`、末尾の式、`//` コメントが使えます。引数・戻り値・束縛に型が必須です。
-- `main` は `Mesh` または `[Mesh]` を返します。`main` の引数にはデフォルト値が必要です。ほかの関数では必須引数も使えます。
+- `main` は `Mesh`、`[Mesh]`、`Curve`、`[Curve]` のいずれかを返します。曲線だけを返すと直径 1 mm の線で表示します。`main` の引数にはデフォルト値が必要です。ほかの関数では必須引数も使えます。
 - 位置引数、名前付き引数、定義順に評価するデフォルト引数、UFCS に対応します。`a.paint(tint)` は `paint(a, tint)` と同じです。関数名と同一関数内の束縛名はそれぞれ一意にします。
-- 型は `String`、`Int`、`Float`、`Vec2`、`Vec3`、`Color`、`Mesh`、`[Mesh]`、`Selection`、`Image`、`Reference`、`[Reference]` です。数値の四則演算、単項のマイナス、括弧が使えます。整数の除算も結果は `Float` です。
+- 型は `String`、`Int`、`Float`、`Vec2`、`Vec3`、`Color`、`Mesh`、`Curve`、`Selection`、`Image`、`Reference` です。配列は `[Float]`、`[Vec2]`、`[Vec3]`、`[Mesh]`、`[Curve]`、`[Reference]` が使えます。数値の四則演算、単項のマイナス、括弧が使えます。整数の除算も結果は `Float` です。
 - 長さは m、角度は rad、座標は右手系で +Y が上、+Z が正面です。プリミティブの中心は原点です。変形は記述順に適用されます。
 
 | 関数 | 意味 |
 |---|---|
 | `mm(value)`, `cm(value)`, `deg(value)` | 内部単位へ変換 |
-| `Vec3(x, y, z)`, `Color(r, g, b)` | ベクトルと 0〜1 の RGB 色 |
+| `Vec2(x, y)`, `Vec3(x, y, z)`, `Color(r, g, b)` | ベクトルと 0〜1 の RGB 色 |
 | `cube(size)`, `cuboid(size)` | 一辺の長さを指定する立方体、各辺の長さを Vec3 で指定する直方体 |
 | `sphere(radius)`, `cylinder(radius, height)` | 球、Y 軸に沿った円柱 |
+| `capsule(radii, span)` | 楕円体を Y 軸に沿って掃引した形。各軸の半径は Vec3、中央の直線部の長さは 0 以上 |
+| `curve(points, normal)` | `[Vec3]` の各点を通る開いた Curve。根元の厚み方向を省略可能 |
+| `project_curve(reference, surface, pixels, offsets)` | `[Vec2]` を指定した Mesh に投影した Curve。各点の視線方向の変位は省略可能 |
+| `strand(path, widths, thicknesses, twist)` | Curve に楕円断面を沿わせた Mesh。幅と厚みは `[Float]`、根元から毛先までのねじれ角は既定で 0 |
 | `translate(mesh, offset)` | Vec3 で平行移動 |
 | `rotate_x(mesh, angle)`, `rotate_y(mesh, angle)`, `rotate_z(mesh, angle)` | 原点を通る各軸の周りに回転 |
 | `load_mesh(path)` | GLB の表示シーンを 1 個の Mesh として読み込む |
@@ -210,6 +250,6 @@ make test-live
 
 Rust のコアは `cargo test --locked -p quarry-core` だけで検証できます。`make test` は Rust と Swift の両方を検証します。Metal デバイスを取得できない環境では GPU のテストだけをスキップします。
 
-`make test-live` は macOS のデスクトップで一時的にビューワーを起動し、別プロセスの CLI から保存直後の版と PNG の画素、型エラーと Selection の対応エラー、修正後の復帰を検査します。
+`make test-live` は macOS のデスクトップで一時的にビューワーを起動し、別プロセスの CLI から保存直後の版と PNG の画素、型や Selection のエラー、参考画像の差し替え、毛先の移動と投影失敗、修正後の復帰を検査します。
 
 実装の分担、メモリの所有権、保存時の動作は[アーキテクチャ](docs/architecture.md)を参照してください。

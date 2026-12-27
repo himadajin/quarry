@@ -1,7 +1,7 @@
-//! Mesh and Selection handles point into the same append-only DAG. Evaluate
+//! Mesh, Curve and Selection handles point into the same append-only DAG. Evaluate
 //! reachable nodes in insertion order and release values after their last use.
-use super::{Edit, Mesh, Primitive, RenderMesh, Resolver, Selection, Selector, V3};
-use crate::{Location, Result};
+use super::{Curve, Edit, Mesh, Primitive, RenderMesh, Resolver, Selection, Selector, V3};
+use crate::{Location, Reference, Result};
 use std::{collections::HashMap, sync::Arc};
 
 pub(crate) type NodeId = usize;
@@ -9,6 +9,19 @@ pub(crate) type NodeId = usize;
 pub(crate) enum Node {
     Asset(Arc<str>),
     Source(Primitive),
+    Curve(Arc<[V3]>, Option<V3>),
+    ProjectCurve {
+        reference: Arc<Reference>,
+        surface: NodeId,
+        pixels: Arc<[[f32; 2]]>,
+        offsets: Option<Arc<[f64]>>,
+    },
+    Strand {
+        path: NodeId,
+        widths: Arc<[f64]>,
+        thicknesses: Arc<[f64]>,
+        twist: f32,
+    },
     Translate(NodeId, V3),
     Rotate(NodeId, usize, f32),
     Paint(NodeId, V3),
@@ -22,8 +35,10 @@ pub(crate) enum Node {
 impl Node {
     fn visit_inputs(&self, mut visit: impl FnMut(NodeId)) {
         match *self {
-            Self::Source(_) | Self::Asset(_) => {}
-            Self::Translate(m, _)
+            Self::Source(_) | Self::Asset(_) | Self::Curve(..) => {}
+            Self::ProjectCurve { surface: m, .. }
+            | Self::Strand { path: m, .. }
+            | Self::Translate(m, _)
             | Self::Rotate(m, _, _)
             | Self::Paint(m, _)
             | Self::Select(m, _)
@@ -40,6 +55,7 @@ impl Node {
 #[derive(Clone)]
 enum Value {
     Mesh(Mesh),
+    Curve(Arc<Curve>),
     Selection(Selection),
 }
 
@@ -76,7 +92,7 @@ impl Graph {
         load: &mut Resolver<'_>,
     ) -> Result<RenderMesh> {
         if roots.is_empty() {
-            return Err(at.error("main returned an empty mesh list"));
+            return Err(at.error("main returned an empty geometry list"));
         }
         let mut uses = vec![0usize; self.0.len()];
         for &root in roots {
@@ -106,6 +122,32 @@ impl Graph {
             let result = match node {
                 Node::Source(primitive) => {
                     Value::Mesh(Mesh::new(id, Arc::new(primitive.build(loc)?)))
+                }
+                Node::Curve(points, normal) => {
+                    Value::Curve(Arc::new(Curve::new(&points, normal, loc)?))
+                }
+                Node::ProjectCurve {
+                    reference,
+                    surface,
+                    pixels,
+                    offsets,
+                } => {
+                    let mesh = take(surface).mesh();
+                    let curve =
+                        Curve::project(&reference, &mesh, &pixels, offsets.as_deref(), loc)?;
+                    Value::Curve(Arc::new(curve))
+                }
+                Node::Strand {
+                    path,
+                    widths,
+                    thicknesses,
+                    twist,
+                } => {
+                    let Value::Curve(curve) = take(path) else {
+                        unreachable!("checked curve input")
+                    };
+                    let strand = curve.strand(&widths, &thicknesses, twist, loc)?;
+                    Value::Mesh(Mesh::new(id, Arc::new(strand)))
                 }
                 Node::Asset(path) => {
                     let base = match assets.entry(path) {
@@ -159,10 +201,19 @@ impl Graph {
 
         let mut output = RenderMesh::default();
         for &root in roots {
-            let Some(Value::Mesh(mesh)) = &values[root] else {
+            // A list can repeat a curve. Tessellate its preview just once.
+            let result = values[root].as_mut().expect("evaluated root");
+            if let Value::Curve(curve) = result {
+                *result = Value::Mesh(Mesh::new(root, Arc::new(curve.preview(at)?)));
+            }
+            let Value::Mesh(mesh) = result else {
                 unreachable!("checked main result")
             };
             output.append(mesh, at)?;
+            uses[root] -= 1;
+            if uses[root] == 0 {
+                values[root] = None;
+            }
         }
         Ok(output)
     }

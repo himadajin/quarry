@@ -62,6 +62,10 @@ vertex Surface surfaceVertex(uint id [[vertex_id]], device const Vertex *vertice
 
 fragment float4 surfaceFragment(
 #ifdef USE_BARYCENTRIC
+                                // Keep position in the fragment signature. Without it
+                                // perspective weights can depend on clip-space w,
+                                // producing triangle-shaped seams on curved surfaces.
+                                float4 pixel [[position]],
                                 uint triangle [[primitive_id]], float3 w [[barycentric_coord]],
                                 device const Vertex *vertices [[buffer(2)]],
                                 device const uint *indices [[buffer(3)]],

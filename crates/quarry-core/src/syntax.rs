@@ -6,24 +6,31 @@ pub(crate) struct Token<'a> {
     pub at: Location,
 }
 
+#[derive(Clone, Copy)]
+pub(crate) struct TypeName<'a> {
+    pub text: &'a str,
+    pub at: Location,
+    pub list: bool,
+}
+
 pub(crate) struct Function<'a> {
     pub name: Token<'a>,
     pub params: Vec<Param<'a>>,
-    pub result: Token<'a>,
+    pub result: TypeName<'a>,
     pub bindings: Vec<Binding<'a>>,
     pub body: Expr<'a>,
 }
 
 pub(crate) struct Param<'a> {
     pub name: Token<'a>,
-    pub ty: Token<'a>,
+    pub ty: TypeName<'a>,
     pub default: Option<Expr<'a>>,
 }
 
 pub(crate) struct Binding<'a> {
     pub name: Token<'a>,
     // Keep a missing annotation's location for a type-aware diagnostic.
-    pub ty: std::result::Result<Token<'a>, Location>,
+    pub ty: std::result::Result<TypeName<'a>, Location>,
     pub value: Expr<'a>,
 }
 
@@ -174,23 +181,17 @@ impl<'a> Parser<'a> {
         Ok(t)
     }
 
-    fn ty(&mut self) -> Result<Token<'a>> {
-        let mut t = self.peek();
-        if self.eat("[") {
-            t.text = if self.eat("Reference") {
-                "[Reference]"
-            } else {
-                self.require("Mesh")?;
-                "[Mesh]"
-            };
+    fn ty(&mut self) -> Result<TypeName<'a>> {
+        let at = self.peek().at;
+        let list = self.eat("[");
+        let text = self.name()?.text;
+        if list {
             self.require("]")?;
-            Ok(t)
-        } else {
-            self.name()
         }
+        Ok(TypeName { text, at, list })
     }
 
-    fn annotation(&mut self, name: Token<'a>) -> Result<Token<'a>> {
+    fn annotation(&mut self, name: Token<'a>) -> Result<TypeName<'a>> {
         if !self.eat(":") {
             return Err(self.peek().at.error(format!(
                 "missing type annotation for '{}' (expected ': Type')",

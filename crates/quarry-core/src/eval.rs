@@ -14,9 +14,12 @@ enum Value {
     Int(i64),
     Float(f64),
     Triple([f32; 3]),
-    Mesh(NodeId),
+    Floats(Arc<[f64]>),
+    Pairs(Arc<[[f32; 2]]>),
+    Triples(Arc<[[f32; 3]]>),
+    Geometry(NodeId),
     Selection(NodeId),
-    Meshes(Arc<[NodeId]>),
+    Geometries(Arc<[NodeId]>),
 }
 
 impl Value {
@@ -56,10 +59,16 @@ impl Value {
         };
         s.clone()
     }
-    fn mesh(&self) -> NodeId {
+    fn floats(&self) -> Arc<[f64]> {
+        let Self::Floats(values) = self else {
+            unreachable!("checked [Float] parameter")
+        };
+        values.clone()
+    }
+    fn geometry(&self) -> NodeId {
         match self {
-            Self::Mesh(id) => *id,
-            _ => unreachable!("checked Mesh parameter"),
+            Self::Geometry(id) => *id,
+            _ => unreachable!("checked Mesh or Curve parameter"),
         }
     }
 }
@@ -91,8 +100,8 @@ pub(crate) fn evaluate(
     let main = &program.functions[program.main];
     let value = eval.function(program.main, &[], &[], 0, main.at)?;
     let roots = match &value {
-        Value::Mesh(id) => std::slice::from_ref(id),
-        Value::Meshes(ids) => ids.as_ref(),
+        Value::Geometry(id) => std::slice::from_ref(id),
+        Value::Geometries(ids) => ids.as_ref(),
         _ => unreachable!("checked main return type"),
     };
     eval.graph.render(roots, main.body.at, load)
@@ -204,19 +213,28 @@ impl<'a> Eval<'a> {
                     _ => unreachable!(),
                 }
             }
-            Op::List(items) if e.ty == Type::References => {
-                let mut refs = Vec::with_capacity(items.len());
-                for item in items {
-                    refs.push(self.expr(item, locals, child)?.reference().clone());
-                }
-                Value::References(refs.into())
-            }
             Op::List(items) => {
-                let mut ids = Vec::with_capacity(items.len());
-                for item in items {
-                    ids.push(self.expr(item, locals, child)?.mesh());
+                let values = items.iter().map(|item| self.expr(item, locals, child));
+                match e.ty {
+                    Type::List(&Type::Float) => {
+                        Value::Floats(values.map(|v| Ok(v?.scalar())).collect::<Result<_>>()?)
+                    }
+                    Type::List(&Type::Vec2) => {
+                        Value::Pairs(values.map(|v| Ok(v?.pair())).collect::<Result<_>>()?)
+                    }
+                    Type::List(&Type::Vec3) => {
+                        Value::Triples(values.map(|v| Ok(v?.triple())).collect::<Result<_>>()?)
+                    }
+                    Type::List(&Type::Reference) => Value::References(
+                        values
+                            .map(|v| Ok(v?.reference().clone()))
+                            .collect::<Result<_>>()?,
+                    ),
+                    Type::List(&(Type::Mesh | Type::Curve)) => {
+                        Value::Geometries(values.map(|v| Ok(v?.geometry())).collect::<Result<_>>()?)
+                    }
+                    _ => unreachable!("checked list type"),
                 }
-                Value::Meshes(ids.into())
             }
             Op::Call(id, args) => self.function(*id, args, locals, child, at)?,
             Op::Builtin(kind, args) => {
@@ -285,6 +303,29 @@ impl<'a> Eval<'a> {
                     v[0].reference().unproject(v[1].pair(), depth),
                 ));
             }
+            MakeCurve => {
+                let Value::Triples(points) = &v[0] else {
+                    unreachable!("checked [Vec3]")
+                };
+                Node::Curve(points.clone(), v.get(1).map(Value::triple))
+            }
+            ProjectCurve => {
+                let Value::Pairs(pixels) = &v[2] else {
+                    unreachable!("checked [Vec2]")
+                };
+                Node::ProjectCurve {
+                    reference: v[0].reference().clone(),
+                    surface: v[1].geometry(),
+                    pixels: pixels.clone(),
+                    offsets: v.get(3).map(Value::floats),
+                }
+            }
+            Strand => Node::Strand {
+                path: v[0].geometry(),
+                widths: v[1].floats(),
+                thicknesses: v[2].floats(),
+                twist: v.get(3).map_or(0., |n| n.scalar() as f32),
+            },
             LoadMesh => Node::Asset(v[0].text()),
             SelectPart | SelectMaterial | SelectSphere | SelectEllipsoid => {
                 let selector = match kind {
@@ -301,7 +342,7 @@ impl<'a> Eval<'a> {
                     },
                 };
                 return Ok(Value::Selection(
-                    self.graph.push(Node::Select(v[0].mesh(), selector), at),
+                    self.graph.push(Node::Select(v[0].geometry(), selector), at),
                 ));
             }
             Move | Scale | Inflate | Highlight => {
@@ -315,7 +356,7 @@ impl<'a> Eval<'a> {
                     Highlight => Edit::Highlight(v[2].triple()),
                     _ => unreachable!(),
                 };
-                Node::Edit(v[0].mesh(), v[1].selection(), edit)
+                Node::Edit(v[0].geometry(), v[1].selection(), edit)
             }
             Millimeters => return Ok(Value::Float(v[0].scalar() / 1000.)),
             Centimeters => return Ok(Value::Float(v[0].scalar() / 100.)),
@@ -331,12 +372,13 @@ impl<'a> Eval<'a> {
             Cuboid => Node::Source(Primitive::Box(v[0].triple())),
             Sphere => Node::Source(Primitive::Sphere(number(0))),
             Cylinder => Node::Source(Primitive::Cylinder(number(0), number(1))),
-            Translate => Node::Translate(v[0].mesh(), v[1].triple()),
-            RotateX => Node::Rotate(v[0].mesh(), 0, number(1)),
-            RotateY => Node::Rotate(v[0].mesh(), 1, number(1)),
-            RotateZ => Node::Rotate(v[0].mesh(), 2, number(1)),
-            Paint => Node::Paint(v[0].mesh(), v[1].triple()),
+            Capsule => Node::Source(Primitive::Capsule(v[0].triple(), number(1))),
+            Translate => Node::Translate(v[0].geometry(), v[1].triple()),
+            RotateX => Node::Rotate(v[0].geometry(), 0, number(1)),
+            RotateY => Node::Rotate(v[0].geometry(), 1, number(1)),
+            RotateZ => Node::Rotate(v[0].geometry(), 2, number(1)),
+            Paint => Node::Paint(v[0].geometry(), v[1].triple()),
         };
-        Ok(Value::Mesh(self.graph.push(node, at)))
+        Ok(Value::Geometry(self.graph.push(node, at)))
     }
 }

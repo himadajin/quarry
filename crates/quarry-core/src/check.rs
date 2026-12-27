@@ -15,30 +15,43 @@ pub(crate) enum Type {
     Color,
     Image,
     Reference,
-    References,
     Mesh,
-    Meshes,
+    Curve,
     Selection,
+    List(&'static Type),
 }
 
 impl Type {
-    fn parse(t: Token) -> Result<Self> {
-        match t.text {
-            "String" => Ok(Self::String),
-            "Int" => Ok(Self::Int),
-            "Float" => Ok(Self::Float),
-            "Vec2" => Ok(Self::Vec2),
-            "Vec3" => Ok(Self::Vec3),
-            "Image" => Ok(Self::Image),
-            "Reference" => Ok(Self::Reference),
-            "[Reference]" => Ok(Self::References),
-            "Color" => Ok(Self::Color),
-            "Mesh" => Ok(Self::Mesh),
-            "Selection" => Ok(Self::Selection),
-            "[Mesh]" => Ok(Self::Meshes),
-            _ => Err(t.at.error(format!("unknown type '{}'", t.text))),
-        }
+    fn parse(t: syntax::TypeName) -> Result<Self> {
+        let ty = match t.text {
+            "String" => Self::String,
+            "Int" => Self::Int,
+            "Float" => Self::Float,
+            "Vec2" => Self::Vec2,
+            "Vec3" => Self::Vec3,
+            "Image" => Self::Image,
+            "Reference" => Self::Reference,
+            "Color" => Self::Color,
+            "Mesh" => Self::Mesh,
+            "Curve" => Self::Curve,
+            "Selection" => Self::Selection,
+            _ => return Err(t.at.error(format!("unknown type '{}'", t.text))),
+        };
+        if t.list { ty.list(t.at) } else { Ok(ty) }
     }
+
+    fn list(self, at: Location) -> Result<Self> {
+        Ok(Self::List(match self {
+            Self::Float => &Self::Float,
+            Self::Vec2 => &Self::Vec2,
+            Self::Vec3 => &Self::Vec3,
+            Self::Mesh => &Self::Mesh,
+            Self::Curve => &Self::Curve,
+            Self::Reference => &Self::Reference,
+            _ => return Err(at.error(format!("unsupported list type '[{self}]'"))),
+        }))
+    }
+
     fn numeric(self) -> bool {
         matches!(self, Self::Int | Self::Float)
     }
@@ -47,8 +60,7 @@ impl Type {
 impl std::fmt::Display for Type {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
-            Self::Meshes => f.write_str("[Mesh]"),
-            Self::References => f.write_str("[Reference]"),
+            Self::List(element) => write!(f, "[{element}]"),
             _ => write!(f, "{self:?}"),
         }
     }
@@ -99,6 +111,9 @@ pub(crate) enum Builtin {
     OrthographicHeight,
     Project,
     Unproject,
+    MakeCurve,
+    ProjectCurve,
+    Strand,
     LoadMesh,
     SelectPart,
     SelectMaterial,
@@ -117,6 +132,7 @@ pub(crate) enum Builtin {
     Cuboid,
     Sphere,
     Cylinder,
+    Capsule,
     Translate,
     RotateX,
     RotateY,
@@ -206,6 +222,34 @@ fn builtins<'a>() -> Signatures<'a> {
         &[("reference", Reference), ("pixel", Vec2), ("depth", Float)],
         Vec3,
     );
+    add(
+        "curve",
+        MakeCurve,
+        &[("points", List(&Vec3)), ("normal", Vec3)],
+        Curve,
+    );
+    add(
+        "project_curve",
+        ProjectCurve,
+        &[
+            ("reference", Reference),
+            ("surface", Mesh),
+            ("pixels", List(&Vec2)),
+            ("offsets", List(&Float)),
+        ],
+        Curve,
+    );
+    add(
+        "strand",
+        Strand,
+        &[
+            ("path", Curve),
+            ("widths", List(&Float)),
+            ("thicknesses", List(&Float)),
+            ("twist", Float),
+        ],
+        Mesh,
+    );
     add("mm", Millimeters, &[("value", Float)], Float);
     add("cm", Centimeters, &[("value", Float)], Float);
     add("deg", Degrees, &[("value", Float)], Float);
@@ -228,6 +272,12 @@ fn builtins<'a>() -> Signatures<'a> {
         "cylinder",
         Cylinder,
         &[("radius", Float), ("height", Float)],
+        Mesh,
+    );
+    add(
+        "capsule",
+        Capsule,
+        &[("radii", Vec3), ("span", Float)],
         Mesh,
     );
     add(
@@ -325,6 +375,9 @@ fn builtins<'a>() -> Signatures<'a> {
         "orthographic",
         "orthographic_height",
         "unproject",
+        "curve",
+        "project_curve",
+        "strand",
     ] {
         map.get_mut(name)
             .unwrap()
@@ -365,11 +418,14 @@ pub(crate) fn check(functions: Vec<syntax::Function<'_>>) -> Result<Program> {
     let Target::User(main) = sig.target else {
         unreachable!()
     };
-    if !matches!(sig.result, Type::Mesh | Type::Meshes) {
+    if !matches!(
+        sig.result,
+        Type::Mesh | Type::Curve | Type::List(&(Type::Mesh | Type::Curve))
+    ) {
         return Err(functions[main]
             .result
             .at
-            .error("main must return Mesh or [Mesh]"));
+            .error("main must return Mesh, [Mesh], Curve or [Curve]"));
     }
     for p in &functions[main].params {
         if p.default.is_none() {
@@ -383,7 +439,9 @@ pub(crate) fn check(functions: Vec<syntax::Function<'_>>) -> Result<Program> {
         let Target::User(id) = sig.target else {
             unreachable!()
         };
-        if !matches!(sig.result, Type::Reference | Type::References) || !sig.params.is_empty() {
+        if !matches!(sig.result, Type::Reference | Type::List(&Type::Reference))
+            || !sig.params.is_empty()
+        {
             return Err(functions[id]
                 .name
                 .at
@@ -442,7 +500,8 @@ impl Expr {
     fn expect(self, ty: Type) -> Result<Self> {
         if self.ty == ty {
             Ok(self)
-        } else if ty == Type::References && matches!(&self.op, Op::List(items) if items.is_empty())
+        } else if matches!(ty, Type::List(_))
+            && matches!(&self.op, Op::List(items) if items.is_empty())
         {
             Ok(Expr { ty, ..self })
         } else if ty == Type::Float && self.ty == Type::Int {
@@ -550,10 +609,12 @@ impl<'a> Scope<'_, 'a> {
                     .iter()
                     .map(|e| self.expr(e))
                     .collect::<Result<Vec<_>>>()?;
-                let (element, list) = match items.first().map(|x| x.ty) {
-                    Some(Type::Reference) => (Type::Reference, Type::References),
-                    _ => (Type::Mesh, Type::Meshes),
+                let element = match items.first().map(|x| x.ty) {
+                    Some(Type::Int) => Type::Float,
+                    Some(ty) => ty,
+                    None => Type::Mesh, // An empty list takes its type from the annotation.
                 };
+                let list = element.list(at)?;
                 let items = items
                     .into_iter()
                     .map(|e| e.expect(element))

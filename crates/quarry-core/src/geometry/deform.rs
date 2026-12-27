@@ -1,4 +1,7 @@
-use super::{Color, Mesh, Pose, RenderMesh, Shape, V3, add, check_point, dot, mul, sub};
+use super::{
+    Color, Mesh, Pose, RenderMesh, Shape, V3, add, check_point, cross, dot, mul, sub, transport,
+    unit,
+};
 use crate::{Location, Result};
 use std::{collections::HashMap, sync::Arc};
 
@@ -7,19 +10,6 @@ pub(crate) enum Edit {
     Scale { factors: V3, pivot: V3 },
     Inflate(f32),
     Highlight(V3),
-}
-
-fn cross(a: V3, b: V3) -> V3 {
-    [
-        a[1] * b[2] - a[2] * b[1],
-        a[2] * b[0] - a[0] * b[2],
-        a[0] * b[1] - a[1] * b[0],
-    ]
-}
-
-fn unit(v: V3) -> Option<V3> {
-    let length = dot(v, v).sqrt();
-    (length.is_finite() && length > 0.).then(|| mul(v, length.recip()))
 }
 
 impl Mesh {
@@ -141,26 +131,4 @@ fn update_normals(base: &RenderMesh, old: &[V3], new: &[V3], moved: &[usize], no
             normals[i] = normals[group as usize];
         }
     }
-}
-
-// Rotate the input normal by the shortest rotation between the two local
-// area-weighted normals. This preserves authored shading for small adjustments.
-fn transport(normal: V3, from: V3, to: V3) -> V3 {
-    if from == to {
-        return normal;
-    }
-    let (Some(a), Some(b)) = (unit(from), unit(to)) else {
-        return normal;
-    };
-    let v = cross(a, b);
-    let cosine = dot(a, b);
-    if cosine < -0.99999 {
-        return b;
-    }
-    let tangent = cross(v, normal);
-    let rotated = add(
-        add(normal, tangent),
-        mul(cross(v, tangent), 1. / (1. + cosine)),
-    );
-    unit(rotated).unwrap_or(normal)
 }

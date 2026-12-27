@@ -179,12 +179,16 @@ func verify() throws {
   // then break and restore it without editing the model or reopening the viewer.
   let photo = dir.appendingPathComponent("guide.png")
   try shown.write(to: photo, options: .atomic)
-  let withReference = """
-    fn references() -> [Reference] {
-        let photo: Image = image("guide.png")
-        [orthographic(photo, Vec3(0,0,-1), Vec2(160,120), mm(1), name:"front"),
-         orthographic(photo, Vec3(-1,0,0), Vec2(160,120), mm(1), name:"left")]
+  let cameras = """
+    fn front() -> Reference {
+        orthographic(image("guide.png"), Vec3(0,0,-1), Vec2(160,120), mm(1), name:"front")
     }
+    fn references() -> [Reference] {
+        [front(), orthographic(image("guide.png"), Vec3(-1,0,0), Vec2(160,120), mm(1), name:"left")]
+    }
+    """
+  let withReference = """
+    \(cameras)
     fn main() -> Mesh { cube(mm(90)).paint(Color(0,1,0)) }
     """
   try Data(withReference.utf8).write(to: file, options: .atomic)
@@ -230,6 +234,35 @@ func verify() throws {
   guard try JSONDecoder().decode(Result.self, from: rejected).error?.contains("overwrite") == true,
     try Data(contentsOf: photo) == shown
   else { throw Failure("Overwrote a reference with the capture") }
+
+  // Project the three image points onto the near face at z = 0. Only the
+  // strand should be drawn. An invalid tip must not reuse the previous PNG.
+  func saveStrand(depth: Int, tip: Int = 160) throws {
+    let code = """
+      \(cameras)
+      fn main() -> Mesh {
+          let surface: Mesh = cube(mm(120)).translate(Vec3(0,0,-mm(60)))
+          let path: Curve = front().project_curve(surface,
+              [Vec2(160,80), Vec2(160,120), Vec2(\(tip),160)], offsets: [0,0,mm(\(depth))])
+          path.strand([mm(14),mm(36),0], [mm(12),mm(26),0]).paint(Color(1,0,0))
+      }
+      """
+    try Data(code.utf8).write(to: file, options: .atomic)
+  }
+  try saveStrand(depth: 0)
+  try look(18, expectedChannel: 0, reference: "front", opacity: 0)
+  try look(18, expectedChannel: 0, reference: "left", opacity: 0)
+  let side = try Data(contentsOf: image)
+  try saveStrand(depth: 12)
+  try look(19, expectedChannel: 0, reference: "left", opacity: 0)
+  let lifted = try Data(contentsOf: image)
+  guard lifted != side else { throw Failure("Strand depth did not change the side view") }
+  try saveStrand(depth: 12, tip: 250)
+  try look(20, expectedChannel: nil, diagnostic: "control point 3 (250, 160)")
+  guard try Data(contentsOf: image) == lifted else { throw Failure("Stale strand output") }
+  try saveStrand(depth: 0)
+  try look(21, expectedChannel: 0, reference: "left", opacity: 0)
+  guard try Data(contentsOf: image) == side else { throw Failure("Strand recovery changed shape") }
 }
 
 do { try verify() } catch {

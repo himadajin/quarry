@@ -27,7 +27,7 @@ Codex がモデルのソースを変更し、同じ条件の比較画像と測�
 | M6 | GLB を読み込み plain-base を表示 | 実装済み |
 | M7 | Selection と顔の局所変形 | 実装済み |
 | M8 | Reference の位置合わせと重ね合わせ | 実装済み |
-| M9 | Curve と毛束生成 | 未実装 |
+| M9 | Curve と毛束生成 | 実装済み |
 | M10 | 候補の一括評価と比較画像の取得 | 未実装 |
 
 M1〜M4 の動作確認には [cube.qr](../examples/cube.qr) と [scout.qr](../examples/scout.qr) を使います。立方体の辺長を 100 mm から 200 mm に変更し、次に型エラーを入れ、最後に複数のメッシュを返す作例で復帰する手順です。ウィンドウの版、診断、カメラの維持を確認します。
@@ -38,7 +38,9 @@ M6 は [GLBTests](../Tests/QuarryTests/GLBTests.swift) で合成した GLB を�
 
 M7 は [selection.qr](../examples/selection.qr) と [plain-face.qr](../examples/plain-face.qr) で検証します。前者は素体がなくても動作します。後者はローカルの素体の頬、顎幅、顎先を個別および同時に変えます。[SelectionTests](../Tests/QuarryTests/SelectionTests.swift) で入力の不変性、保護領域、重複する描画頂点の一致、法線、三角形の反転や潰れを検査します。
 
-M8 は [Scout の簡略形状](../examples/reference.qr) と [Lily の4方向](../examples/lily-reference.qr) で検証します。[Rust の数値テスト](../crates/quarry-core/tests/reference.rs)で床と上端、左右の符号、下表の毛先位置を検査します。[Swift と Metal のテスト](../Tests/QuarryTests/ReferenceTests.swift)で原寸・切り抜き・拡大時の位置、合成と透明度、輪郭、画像だけの更新を照合します。実際のセッションでも画像の差し替え、破損、復元を検査します。毛束の生成は M9 の範囲です。
+M8 は [Scout の簡略形状](../examples/reference.qr) と [Lily の4方向](../examples/lily-reference.qr) で検証します。[Rust の数値テスト](../crates/quarry-core/tests/reference.rs)で床と上端、左右の符号、下表の毛先位置を検査します。[Swift と Metal のテスト](../Tests/QuarryTests/ReferenceTests.swift)で原寸・切り抜き・拡大時の位置、合成と透明度、輪郭、画像だけの更新を照合します。実際のセッションでも画像の差し替え、破損、復元を検査します。
+
+M9 は [3D の制御点だけの作例](../examples/curve.qr)と [Lily の前髪](../examples/lily-fringe.qr)で検証します。4 点を投影した後、幅と厚みを変えながら楕円断面を通し、毛先を閉じた 1 束を生成します。`make test-live` は毛先の移動、投影先を外す編集、復帰を同じセッションで検査します。
 
 ## 試作を進める順序
 
@@ -58,7 +60,9 @@ M8 は [Scout の簡略形状](../examples/reference.qr) と [Lily の4方向](.
 | 0 mm | (480, 234) | (482.46, 253.20) |
 | +10 mm | (480, 234) | (474.80, 253.20) |
 
-この表は計算による期待値です。補助曲面を近似メッシュに置き換える場合は、曲面の近似誤差とカメラの投影誤差を分けて測ります。
+M9 では [Rust のテスト](../crates/quarry-core/tests/curve.rs)で生成した毛束の終点を計測し、上表と小数第 2 位まで一致しました。奥行き 0 mm のときの毛先は (−83.7142, 1423.8000, 81.6324) mm です。楕円断面の解析値と三角形メッシュの Z の差は毛先で約 0.0004 mm、4 点の最大で約 0.0243 mm でした。正面への再投影は元画像の各軸で 0.0002 px 未満の差に収まります。
+
+[Metal のテスト](../Tests/QuarryTests/CurveTests.swift)でも 42 mm 四方を 384 × 384 px に拡大し、正面・側面の各 3 枚で最後に写った毛先と予測位置を照合します。先端は 1 画素より細くなるため、許容差は出力画像の各軸で 4 px 未満です。各案は単独で評価しています。一度に複数案を要求する機能は M10 で扱います。
 
 ## 速度と消費量の評価
 

@@ -1,10 +1,14 @@
 //! A Mesh value is an index into an append-only graph. Only draw requests
 //! tessellate primitives. Transform and paint nodes don't copy input buffers.
 use crate::{Location, Result};
+mod curve;
 mod deform;
 mod graph;
+mod projection;
 mod selection;
+mod sweep;
 
+use curve::Curve;
 pub(crate) use deform::Edit;
 pub(crate) use graph::{Graph, Node, NodeId};
 use selection::Selection;
@@ -35,6 +39,7 @@ pub(crate) enum Primitive {
     Box(V3),
     Sphere(f32),
     Cylinder(f32, f32),
+    Capsule(V3, f32),
 }
 
 // The source node, not the latest deformation node, identifies the topology.
@@ -111,6 +116,38 @@ fn mul(a: V3, k: f32) -> V3 {
 fn dot(a: V3, b: V3) -> f32 {
     a[0] * b[0] + a[1] * b[1] + a[2] * b[2]
 }
+fn cross(a: V3, b: V3) -> V3 {
+    [
+        a[1] * b[2] - a[2] * b[1],
+        a[2] * b[0] - a[0] * b[2],
+        a[0] * b[1] - a[1] * b[0],
+    ]
+}
+fn unit(v: V3) -> Option<V3> {
+    let length = dot(v, v).sqrt();
+    (length.is_finite() && length > 0.).then(|| mul(v, length.recip()))
+}
+// Apply the shortest rotation between two directions. Used to carry both
+// authored shading normals through edits and cross sections along a path.
+fn transport(normal: V3, from: V3, to: V3) -> V3 {
+    if from == to {
+        return normal;
+    }
+    let (Some(a), Some(b)) = (unit(from), unit(to)) else {
+        return normal;
+    };
+    let v = cross(a, b);
+    let cosine = dot(a, b);
+    if cosine < -0.99999 {
+        return b;
+    }
+    let tangent = cross(v, normal);
+    let rotated = add(
+        add(normal, tangent),
+        mul(cross(v, tangent), 1. / (1. + cosine)),
+    );
+    unit(rotated).unwrap_or(normal)
+}
 fn check_point(p: V3, at: Location) -> Result<()> {
     if p.iter().any(|x| !x.is_finite() || x.abs() > 1.0e7) {
         return Err(at.error("position outside preview range"));
@@ -181,14 +218,31 @@ impl Primitive {
             Self::Box(size) => size,
             Self::Sphere(r) => [r; 3],
             Self::Cylinder(r, h) => [r, h, r],
+            Self::Capsule(radii, span) => {
+                if !span.is_finite() || span < 0. {
+                    return Err(at.error("capsule span must be a non-negative finite length"));
+                }
+                radii
+            }
         };
         if size.iter().any(|x| !x.is_finite() || *x <= 0.) {
             return Err(at.error("dimensions must be positive finite lengths"));
         }
         let mut mesh = match self {
             Self::Box(size) => RenderMesh::cuboid(size),
-            Self::Sphere(r) => RenderMesh::sphere(r),
+            Self::Sphere(r) => RenderMesh::rounded(r, 0., SIDES),
             Self::Cylinder(r, h) => RenderMesh::cylinder(r, h),
+            Self::Capsule(radii, span) => {
+                // Use a finer surface for guides. Scale the unit cross-section
+                // and apply the inverse transpose to the smooth normals.
+                let mut mesh = RenderMesh::rounded(1., span / radii[1], 256);
+                for v in &mut mesh.vertices {
+                    v.position = std::array::from_fn(|i| v.position[i] * radii[i]);
+                    v.normal = unit(std::array::from_fn(|i| v.normal[i] / radii[i]))
+                        .ok_or_else(|| at.error("capsule radii out of range"))?;
+                }
+                mesh
+            }
         };
         let mut ids: Vec<_> = (0..mesh.vertices.len() as u32).collect();
         match self {
@@ -210,7 +264,7 @@ impl Primitive {
                     ids[start + n] = (2 * n + side) as u32;
                 }
             }
-            Self::Sphere(_) => {}
+            Self::Sphere(_) | Self::Capsule(..) => {}
         }
         mesh.set_mapping(ids).map_err(|message| at.error(message))?;
         Ok(mesh)
@@ -254,10 +308,17 @@ impl RenderMesh {
         part
     }
 
-    fn ring(&mut self, radius: f32, y: f32, radial_normal: f32, vertical_normal: f32) -> u32 {
+    fn ring(
+        &mut self,
+        radius: f32,
+        y: f32,
+        radial_normal: f32,
+        vertical_normal: f32,
+        sides: u32,
+    ) -> u32 {
         let start = self.vertices.len() as u32;
-        for i in 0..SIDES {
-            let (z, x) = (std::f32::consts::TAU * i as f32 / SIDES as f32).sin_cos();
+        for i in 0..sides {
+            let (z, x) = (std::f32::consts::TAU * i as f32 / sides as f32).sin_cos();
             self.vertex(
                 [radius * x, y, radius * z],
                 [radial_normal * x, vertical_normal, radial_normal * z],
@@ -266,9 +327,9 @@ impl RenderMesh {
         start
     }
 
-    fn connect(&mut self, bottom: u32, top: u32) {
-        for i in 0..SIDES {
-            let j = (i + 1) % SIDES;
+    fn connect(&mut self, bottom: u32, top: u32, sides: u32) {
+        for i in 0..sides {
+            let j = (i + 1) % sides;
             self.indices.extend([
                 bottom + i,
                 top + i,
@@ -280,11 +341,11 @@ impl RenderMesh {
         }
     }
 
-    fn cap(&mut self, ring: u32, y: f32, up: f32) {
+    fn cap(&mut self, ring: u32, y: f32, up: f32, sides: u32) {
         let center = self.vertex([0., y, 0.], [0., up, 0.]);
-        for i in 0..SIDES {
+        for i in 0..sides {
             let a = ring + i;
-            let b = ring + (i + 1) % SIDES;
+            let b = ring + (i + 1) % sides;
             self.indices.extend(if up > 0. {
                 [center, b, a]
             } else {
@@ -295,31 +356,40 @@ impl RenderMesh {
 
     fn cylinder(r: f32, h: f32) -> Self {
         let mut part = Self::default();
-        let lower = part.ring(r, -h / 2., 1., 0.);
-        let upper = part.ring(r, h / 2., 1., 0.);
-        part.connect(lower, upper);
+        let lower = part.ring(r, -h / 2., 1., 0., SIDES);
+        let upper = part.ring(r, h / 2., 1., 0., SIDES);
+        part.connect(lower, upper, SIDES);
         for up in [-1., 1.] {
-            let edge = part.ring(r, up * h / 2., 0., up);
-            part.cap(edge, up * h / 2., up);
+            let edge = part.ring(r, up * h / 2., 0., up, SIDES);
+            part.cap(edge, up * h / 2., up, SIDES);
         }
         part
     }
 
-    fn sphere(r: f32) -> Self {
+    fn rounded(r: f32, span: f32, sides: u32) -> Self {
         let mut part = Self::default();
         let mut previous = 0;
-        for row in 1..SIDES / 2 {
-            let angle = std::f32::consts::PI * (row as f32 / (SIDES / 2) as f32 - 0.5);
+        for row in 1..sides / 2 {
+            let angle = std::f32::consts::PI * (row as f32 / (sides / 2) as f32 - 0.5);
             let (y, x) = angle.sin_cos();
-            let ring = part.ring(r * x, r * y, x, y);
-            if row == 1 {
-                part.cap(ring, -r, -1.);
+            let shift = if row > sides / 4 {
+                span / 2.
             } else {
-                part.connect(previous, ring);
+                -span / 2.
+            };
+            let ring = part.ring(r * x, r * y + shift, x, y, sides);
+            if row == 1 {
+                part.cap(ring, -r - span / 2., -1., sides);
+            } else {
+                part.connect(previous, ring, sides);
             }
             previous = ring;
+            if row == sides / 4 && span > 0. {
+                previous = part.ring(r, span / 2., 1., 0., sides);
+                part.connect(ring, previous, sides);
+            }
         }
-        part.cap(previous, r, 1.);
+        part.cap(previous, r + span / 2., 1., sides);
         part
     }
 }
