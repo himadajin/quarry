@@ -27,10 +27,18 @@ CONTENTS := .build/Quarry.app/Contents
 app: build
 	mkdir -p $(CONTENTS)/MacOS $(CONTENTS)/Resources
 	cp macOS/Info.plist $(CONTENTS)/Info.plist
-	cp .build/$(CONFIG)/quarry $(CONTENTS)/MacOS/quarry
+	cp .build/$(CONFIG)/quarry $(CONTENTS)/MacOS/quarry.new
+	mv $(CONTENTS)/MacOS/quarry.new $(CONTENTS)/MacOS/quarry
 	ditto .build/$(CONFIG)/Quarry_QuarryMetal.bundle $(CONTENTS)/Resources/Quarry_QuarryMetal.bundle
 	codesign --force --sign - .build/Quarry.app
 
 .PHONY: test-live
 test-live: build
 	swift scripts/verify-session.swift .build/$(CONFIG)/quarry
+
+.PHONY: plain-base
+BLENDER ?= /Applications/Blender.app/Contents/MacOS/Blender
+plain-base: local/plain-base.glb
+
+local/plain-base.glb: local/plain-base.blend scripts/export-plain-base.py
+	"$(BLENDER)" -b --factory-startup --disable-autoexec "$<" --python-exit-code 1 --python scripts/export-plain-base.py -- "$@"

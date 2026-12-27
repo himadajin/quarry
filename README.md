@@ -2,7 +2,7 @@
 
 Quarry Language で書いた形状を macOS のビューワーで確認する 3D モデリングエンジンです。Codex がソースを保存すると、ビューワーが同じ視点でモデルを更新します。
 
-現在は [Prototype 0.1](docs/prototype-0.1.md) の M1〜M5 までを実装しています。言語処理系と形状計算は Rust、アプリケーションは Swift、描画は Metal です。
+現在は [Prototype 0.1](docs/prototype-0.1.md) の M1〜M6 までを実装しています。言語処理系と形状計算は Rust、アプリケーションは Swift、描画は Metal です。
 
 ## 起動
 
@@ -27,7 +27,7 @@ fn main(size: Float = mm(100)) -> Mesh {
 
 - `Live r2` は 2 回目の評価結果を表示中です。三角形数の隣はコンパイルと形状評価の時間です。保存通知の待ち時間や GPU の描画時間は含みません。
 - エラー時は最後に成功した版を `Showing r2` のように示し、失敗した版、ファイル名、行、列、診断を画面下部と標準エラー出力に表示します。修正を保存すると自動で復帰します。
-- ファイルが同じ内容で保存された場合は再評価しません。監視対象は起動時に指定した 1 ファイルです。
+- ファイルが同じ内容で保存された場合は再評価しません。開いたファイルと、評価で参照する GLB を監視します。
 
 ## ビューワーの操作
 
@@ -60,7 +60,35 @@ make render MODEL=examples/scout.qr PNG=output/scout.png
 
 `check` はファイル中の全関数を静的に検査します。`render` はモデルを評価し、独立したカメラで全体を収めて指定した PNG を作成または置換します。出力先のディレクトリはあらかじめ用意します。
 
-`make app` でローカル利用向けの `.build/Quarry.app` も作成できます。Finder から開いた場合は「Open Quarry Model…」で .qr を選びます。⌘O で別のファイルに切り替えられます。配布用の署名・公証は行いません。
+`make app` でローカル利用向けの `.build/Quarry.app` も作成できます。Finder から開いた場合は「Open Quarry Model…」で .qr または .glb を選びます。⌘O で別のファイルに切り替えられます。配布用の署名・公証は行いません。
+
+## GLB と plain-base
+
+GLB は `view`、`check`、`render`、`look` に直接指定できます。初回のビューワー表示では正面から全体を収めます。`check` に GLB を渡すと実際に読み込んで頂点数、三角形数、寸法を表示します。`.qr` の静的検査では外部ファイルを読みません。
+
+```sh
+make view MODEL=local/plain-base.glb
+```
+
+[plain-base の作例](examples/plain-base.qr)では、素体をプログラムの入力にできます。相対パスの基準は `.qr` があるディレクトリです。文字列はダブルクォートで囲みます。UTF-8 を使えますが、改行とエスケープには未対応です。
+
+```rust
+fn main() -> Mesh {
+    let base: Mesh = load_mesh("../local/plain-base.glb")
+    base
+}
+```
+
+手元の `local/plain-base.blend` から試す場合は、最初に一度変換します。変換には Blender を使います。変換後のビューワーと CLI は単独で動作します。
+
+```sh
+make plain-base
+make view MODEL=examples/plain-base.qr
+```
+
+`make plain-base` は [変換スクリプト](scripts/export-plain-base.py) で `local/plain-base.glb` と照合用の `local/plain-base.json` を作ります。Blender の実行ファイルは `BLENDER` で指定できます。元データと生成物は Git の対象外です。照合用 JSON があると `make test` で部位別の座標、寸法、三角形数、マテリアルを検査します。
+
+M6 は静的な三角形メッシュ用です。内蔵バッファ、ノード変換、法線、マテリアルの基本色に対応します。テクスチャ、透明度、アニメーション、スキニング、モーフの再現は対象外です。[対応範囲と変換結果](docs/architecture.md#4-m6-の-glb-読み込み)を参照してください。
 
 ## 起動中のビューワーから画像を取得する
 
@@ -84,7 +112,7 @@ Codex の実行環境によっては Unix ドメインソケットへの接続�
 - 1 ファイル内の `fn`、関数内の不変の `let`、末尾の式、`//` コメントが使えます。引数・戻り値・束縛に型が必須です。
 - `main` は `Mesh` または `[Mesh]` を返します。`main` の引数にはデフォルト値が必要です。ほかの関数では必須引数も使えます。
 - 位置引数、名前付き引数、定義順に評価するデフォルト引数、UFCS に対応します。`a.paint(tint)` は `paint(a, tint)` と同じです。関数名と同一関数内の束縛名はそれぞれ一意にします。
-- 型は `Int`、`Float`、`Vec3`、`Color`、`Mesh`、`[Mesh]` です。数値の四則演算、単項のマイナス、括弧が使えます。整数の除算も結果は `Float` です。
+- 型は `String`、`Int`、`Float`、`Vec3`、`Color`、`Mesh`、`[Mesh]` です。数値の四則演算、単項のマイナス、括弧が使えます。整数の除算も結果は `Float` です。
 - 長さは m、角度は rad、座標は右手系で +Y が上、+Z が正面です。プリミティブの中心は原点です。変形は記述順に適用されます。
 
 | 関数 | 意味 |
@@ -95,9 +123,10 @@ Codex の実行環境によっては Unix ドメインソケットへの接続�
 | `sphere(radius)`, `cylinder(radius, height)` | 球、Y 軸に沿った円柱 |
 | `translate(mesh, offset)` | Vec3 で平行移動 |
 | `rotate_x(mesh, angle)`, `rotate_y(mesh, angle)`, `rotate_z(mesh, angle)` | 原点を通る各軸の周りに回転 |
+| `load_mesh(path)` | GLB の表示シーンを 1 個の Mesh として読み込む |
 | `paint(mesh, color)` | メッシュ全体の色を設定 |
 
-[言語仕様草案](docs/language.md) には将来の機能も含みます。モジュール、クロージャ、一般の配列操作、ファイルからのメッシュ読み込み、Selection、Reference は未実装です。現在の描画用メッシュには 100 万頂点の上限があります。
+[言語仕様草案](docs/language.md) には将来の機能も含みます。モジュール、クロージャ、一般の配列操作、Selection、Reference は未実装です。現在の描画用メッシュには 100 万頂点、200 万三角形の上限があります。
 
 ## テスト
 

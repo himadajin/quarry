@@ -7,6 +7,7 @@ use std::collections::HashMap;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Type {
+    String,
     Int,
     Float,
     Vec3,
@@ -18,6 +19,7 @@ pub(crate) enum Type {
 impl Type {
     fn parse(t: Token) -> Result<Self> {
         match t.text {
+            "String" => Ok(Self::String),
             "Int" => Ok(Self::Int),
             "Float" => Ok(Self::Float),
             "Vec3" => Ok(Self::Vec3),
@@ -65,6 +67,7 @@ pub(crate) struct Expr {
 
 #[derive(Debug)]
 pub(crate) enum Op {
+    Text(std::sync::Arc<str>),
     Integer(i64),
     Number(f64),
     Local(usize),
@@ -78,6 +81,7 @@ pub(crate) enum Op {
 
 #[derive(Debug, Clone, Copy)]
 pub(crate) enum Builtin {
+    LoadMesh,
     Millimeters,
     Centimeters,
     Degrees,
@@ -136,6 +140,7 @@ fn builtins<'a>() -> Signatures<'a> {
             },
         );
     };
+    add("load_mesh", LoadMesh, &[("path", String)], Mesh);
     add("mm", Millimeters, &[("value", Float)], Float);
     add("cm", Centimeters, &[("value", Float)], Float);
     add("deg", Degrees, &[("value", Float)], Float);
@@ -309,6 +314,9 @@ impl<'a> Scope<'_, 'a> {
         use syntax::Kind;
         let Token { text, at } = e.token;
         let (ty, op) = match &e.kind {
+            Kind::Atom if text.starts_with('"') => {
+                (Type::String, Op::Text(text[1..text.len() - 1].into()))
+            }
             Kind::Atom if text.starts_with(|c: char| c.is_ascii_digit()) => {
                 if text.contains('.') {
                     let n = text.parse::<f64>().map_err(|_| at.error("invalid Float"))?;

@@ -29,6 +29,17 @@ public struct Camera: Sendable {
     distance = fitDistance
   }
 
+  /// Preserve the entire frontal silhouette, including wide T-poses.
+  public mutating func frameFront(_ bounds: Bounds, aspect: Float) {
+    target = bounds.center
+    yaw = 0
+    pitch = 0
+    orthographic = true
+    let height = max(bounds.size.y, bounds.size.x / max(0.01, aspect))
+    fitDistance = max(1e-6, bounds.size.z, 1.12 * height / (2 * tan(Self.fieldOfView / 2)))
+    distance = fitDistance
+  }
+
   public mutating func orbit(dx: Float, dy: Float) {
     yaw -= 0.008 * dx
     pitch = min(1.56, max(-1.56, pitch - 0.008 * dy))

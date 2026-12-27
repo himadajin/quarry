@@ -82,7 +82,9 @@ import UniformTypeIdentifiers
     guard window.attachedSheet == nil else { return }
     let panel = NSOpenPanel()
     panel.title = "Open Quarry Model"
-    panel.allowedContentTypes = [UTType(filenameExtension: "qr") ?? .plainText]
+    panel.allowedContentTypes = [
+      UTType(filenameExtension: "qr") ?? .plainText, UTType(filenameExtension: "glb") ?? .data,
+    ]
     panel.beginSheetModal(for: window) { [weak self] response in
       if response == .OK, let file = panel.url {
         do { try self?.open(file) } catch { self?.showError(String(describing: error)) }

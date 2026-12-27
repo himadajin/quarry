@@ -2,7 +2,7 @@
 
 Quarry Language は、Codex が 3D モデルの生成手順と編集内容を記述するための言語です。既存の素体の変形と、コードによる形状の生成を同じプログラムに記述できます。部分的な修正に必要な情報をその場で読めるよう、変数や関数の型を明記します。
 
-この文書は初期設計の合意事項をまとめたものです。コード例のモデリング関数名や引数は説明用です。M1〜M4 では仕様の一部を Rust で実装しました。現在利用できる型、関数、制約は [README](../README.md) を参照してください。
+この文書は初期設計の合意事項をまとめたものです。コード例のモデリング関数名や引数は説明用です。M1〜M6 では仕様の一部を Rust で実装しました。現在利用できる型、関数、制約は [README](../README.md) を参照してください。
 
 ## 1. 値と式
 
@@ -17,7 +17,7 @@ fn shape_face(base: Mesh, amount: Float = mm(2)) -> Mesh {
         .move(chin, Vec3(0, -mm(1), 0))
 }
 
-let base: Mesh = load_mesh("face.qmesh")
+let base: Mesh = load_mesh("face.glb")
 let a: Mesh = shape_face(base)
 let b: Mesh = shape_face(base, amount: mm(3))
 ```
@@ -165,7 +165,7 @@ fn total_length(paths: [Curve]) -> Float {
 import { create_bangs } from "./hair/bangs.qr"
 
 fn preview() -> Mesh {
-    let head: Mesh = load_mesh("assets/head.qmesh")
+    let head: Mesh = load_mesh("assets/head.glb")
     head.create_bangs(length: mm(180))
 }
 ```

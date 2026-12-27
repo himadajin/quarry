@@ -6,11 +6,11 @@ import QuarryMetal
 enum Quarry {
   static let usage = """
     Usage:
-      quarry view FILE.qr
-      quarry check FILE.qr
+      quarry view FILE.{qr,glb}
+      quarry check FILE.{qr,glb}
       quarry sessions
-      quarry look [FILE.qr] [--camera current|front|right|top] [--width N] [--height N] [--output FILE.png]
-      quarry render FILE.qr --output FILE.png [--width N] [--height N]
+      quarry look [FILE.{qr,glb}] [--camera current|front|right|top] [--width N] [--height N] [--output FILE.png]
+      quarry render FILE.{qr,glb} --output FILE.png [--width N] [--height N]
     """
 
   @MainActor static func main() {
@@ -51,6 +51,13 @@ enum Quarry {
       case "view" where args.count == 2:
         try Viewer.run(file: file)
       case "check" where args.count == 2:
+        if file.pathExtension.lowercased() == "glb" {
+          let model = try Model(read(), file: file)
+          print(
+            "\(file.path): OK  \(model.vertexCount) vertices  \(model.triangleCount) triangles  \(model.bounds.size * 1000) mm"
+          )
+          return
+        }
         try Model.check(read())
         print("\(file.path): OK")
       case "render":
@@ -72,7 +79,7 @@ enum Quarry {
         else {
           throw Diagnostic("Specify a separate PNG file with --output")
         }
-        let model = try Model(read())
+        let model = try Model(read(), file: file)
         let renderer = try Renderer()
         let mesh = try DrawMesh(model: model, device: renderer.device)
         var camera = Camera()

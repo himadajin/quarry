@@ -1,10 +1,14 @@
 //! The only unsafe code in the core pipeline. Paired with Sources/CQuarry/quarry.h.
 use quarry_core::{RenderMesh, Vertex};
+use std::ffi::c_void;
 use std::ffi::{CString, c_char};
 use std::ptr;
+use std::sync::Arc;
+
+type Load = unsafe extern "C" fn(*mut c_void, *const c_char) -> *const QrResult;
 
 pub struct QrResult {
-    mesh: RenderMesh,
+    mesh: Arc<RenderMesh>,
     error: Option<CString>,
 }
 
@@ -18,11 +22,28 @@ pub struct QrMesh {
     maximum: [f32; 3],
 }
 
-fn run(bytes: &[u8], evaluate: bool) -> Result<RenderMesh, String> {
+fn run(
+    bytes: &[u8],
+    evaluate: bool,
+    context: *mut c_void,
+    load: Option<Load>,
+) -> Result<RenderMesh, String> {
     let source = std::str::from_utf8(bytes).map_err(|_| "1:1: expected a UTF-8 source file")?;
     let program = quarry_core::compile(source).map_err(|e| e.to_string())?;
     if evaluate {
-        program.evaluate().map_err(|e| e.to_string())
+        program
+            .evaluate_with(|path| {
+                let callback = load.ok_or("missing mesh resolver")?;
+                let path = CString::new(path).map_err(|_| "invalid path")?;
+                // qr_compile borrows the context and returned handles for this call.
+                let result = unsafe { callback(context, path.as_ptr()).as_ref() }
+                    .ok_or("could not load mesh")?;
+                if let Some(error) = &result.error {
+                    return Err(error.to_string_lossy().into_owned());
+                }
+                Ok(result.mesh.clone())
+            })
+            .map_err(|e| e.to_string())
     } else {
         Ok(RenderMesh::default())
     }
@@ -30,24 +51,64 @@ fn run(bytes: &[u8], evaluate: bool) -> Result<RenderMesh, String> {
 
 /// # Safety
 /// If length is nonzero, source must be readable for that many bytes.
+/// A supplied callback must return null or a handle valid until qr_compile
+/// returns. Context must stay alive during all synchronous calls.
 /// The caller owns the result and must release it once with qr_free.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn qr_compile(
     source: *const u8,
     length: usize,
     evaluate: bool,
+    context: *mut c_void,
+    load: Option<Load>,
 ) -> *mut QrResult {
     let bytes = if length == 0 {
         &[]
     } else {
         unsafe { std::slice::from_raw_parts(source, length) }
     };
-    let result = std::panic::catch_unwind(|| run(bytes, evaluate))
+    let result = std::panic::catch_unwind(|| run(bytes, evaluate, context, load))
         .unwrap_or_else(|_| Err("1:1: internal error during evaluation".into()));
+    owned(result)
+}
+
+/// # Safety
+/// vertices and indices must be valid aligned arrays of the given lengths.
+/// Both are copied before returning. The result must be released with qr_free.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn qr_import(
+    vertices: *const Vertex,
+    count: usize,
+    indices: *const u32,
+    length: usize,
+) -> *mut QrResult {
+    if count == 0
+        || count > 1_000_000
+        || length == 0
+        || length > 6_000_000
+        || !length.is_multiple_of(3)
+    {
+        return owned(Err("invalid imported mesh size".into()));
+    }
+    let vertices = unsafe { std::slice::from_raw_parts(vertices, count) };
+    let indices = unsafe { std::slice::from_raw_parts(indices, length) };
+    if indices.iter().any(|&i| i as usize >= count) {
+        return owned(Err("invalid imported index".into()));
+    }
+    owned(Ok(RenderMesh {
+        vertices: vertices.to_vec(),
+        indices: indices.to_vec(),
+    }))
+}
+
+fn owned(result: Result<RenderMesh, String>) -> *mut QrResult {
     let owned = match result {
-        Ok(mesh) => QrResult { mesh, error: None },
+        Ok(mesh) => QrResult {
+            mesh: Arc::new(mesh),
+            error: None,
+        },
         Err(message) => QrResult {
-            mesh: RenderMesh::default(),
+            mesh: Arc::default(),
             error: Some(CString::new(message.replace('\0', "\\0")).unwrap()),
         },
     };
@@ -106,8 +167,8 @@ mod tests {
         assert_eq!(std::mem::size_of::<Vertex>(), 36);
         let s = b"fn main() -> Mesh { cube(1) }";
         unsafe {
-            let ok = qr_compile(s.as_ptr(), s.len(), true);
-            let bad = qr_compile(ptr::null(), 0, true);
+            let ok = qr_compile(s.as_ptr(), s.len(), true, ptr::null_mut(), None);
+            let bad = qr_compile(ptr::null(), 0, true, ptr::null_mut(), None);
             assert!(!qr_error(bad).is_null());
             qr_free(bad);
             assert!(qr_error(ok).is_null());

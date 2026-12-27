@@ -7,6 +7,7 @@ use std::sync::Arc;
 
 #[derive(Clone)]
 enum Value {
+    Text(Arc<str>),
     Int(i64),
     Float(f64),
     Triple([f32; 3]),
@@ -35,7 +36,10 @@ impl Value {
     }
 }
 
-pub(crate) fn evaluate(program: &Program) -> Result<RenderMesh> {
+pub(crate) fn evaluate(
+    program: &Program,
+    load: &mut crate::geometry::Resolver<'_>,
+) -> Result<RenderMesh> {
     let mut eval = Eval {
         program,
         graph: Graph::default(),
@@ -48,7 +52,7 @@ pub(crate) fn evaluate(program: &Program) -> Result<RenderMesh> {
         Value::Meshes(ids) => ids.as_ref(),
         _ => unreachable!("checked main return type"),
     };
-    eval.graph.render(roots, main.body.at)
+    eval.graph.render(roots, main.body.at, load)
 }
 
 struct Eval<'a> {
@@ -96,6 +100,7 @@ impl Eval<'_> {
         self.remaining -= 1;
         let child = depth + 1;
         let value = match &e.op {
+            Op::Text(text) => Value::Text(text.clone()),
             Op::Integer(i) => Value::Int(*i),
             Op::Number(n) => Value::Float(*n),
             Op::Local(slot) => locals[*slot].clone(),
@@ -163,6 +168,12 @@ impl Eval<'_> {
         use Builtin::*;
         let number = |i: usize| v[i].scalar() as f32;
         let node = match kind {
+            LoadMesh => {
+                let Value::Text(path) = &v[0] else {
+                    unreachable!()
+                };
+                Node::Asset(path.clone())
+            }
             Millimeters => return Ok(Value::Float(v[0].scalar() / 1000.)),
             Centimeters => return Ok(Value::Float(v[0].scalar() / 100.)),
             Degrees => return Ok(Value::Float(v[0].scalar().to_radians())),

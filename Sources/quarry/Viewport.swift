@@ -7,6 +7,7 @@ import QuarryMetal
   private let renderer: Renderer
   private var mesh: DrawMesh?
   private var camera = Camera()
+  private var imported = false
   private var showGrid = true
   var onSettingsChanged: ((Bool, Bool) -> Void)?
   var onError: ((String) -> Void)?
@@ -38,8 +39,8 @@ import QuarryMetal
     let isFirstModel = mesh == nil
     mesh = try DrawMesh(model: model, device: renderer.device)
     if isFirstModel {
-      // Leave enough space for a size change without moving the camera.
-      fit(padding: Camera.openingPadding)
+      imported = model.imported
+      resetCamera()
     }
     needsDisplay = true
   }
@@ -94,6 +95,18 @@ import QuarryMetal
     response.image = url.path
   }
 
+  private func resetCamera() {
+    camera = Camera()
+    if imported, let mesh {
+      let aspect = Float(max(bounds.width, 1) / max(bounds.height, 1))
+      camera.frameFront(mesh.bounds, aspect: aspect)
+      needsDisplay = true
+    } else {
+      fit(padding: Camera.openingPadding)
+    }
+    onSettingsChanged?(camera.orthographic, showGrid)
+  }
+
   func fit(padding: Float = 1.16) {
     guard let mesh else { return }
     let aspect = Float(max(bounds.width, 1) / max(bounds.height, 1))
@@ -109,8 +122,7 @@ import QuarryMetal
     switch key {
     case "f": fit()
     case "r":
-      camera = Camera()
-      fit(padding: Camera.openingPadding)
+      resetCamera()
     case "g": showGrid.toggle()
     case "p": camera.orthographic.toggle()
     case "1", "3", "7":

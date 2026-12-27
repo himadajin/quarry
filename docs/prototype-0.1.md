@@ -24,7 +24,7 @@ Codex がモデルのソースを変更し、同じ条件の比較画像と測�
 | M3 | Swift / AppKit ビューワーとカメラ操作 | 実装済み |
 | M4 | 保存時の再評価、正常な表示の維持と復帰 | 実装済み |
 | M5 | 常駐セッションと CLI の Unix ドメインソケット通信、保存直後の撮影 | 実装済み |
-| M6 | GLB を読み込み plain-base を表示 | 未実装 |
+| M6 | GLB を読み込み plain-base を表示 | 実装済み |
 | M7 | Selection と顔の局所変形 | 未実装 |
 | M8 | Reference の位置合わせと重ね合わせ | 未実装 |
 | M9 | Curve と毛束生成 | 未実装 |
@@ -33,6 +33,8 @@ Codex がモデルのソースを変更し、同じ条件の比較画像と測�
 M1〜M4 の動作確認には [cube.qr](../examples/cube.qr) と [scout.qr](../examples/scout.qr) を使います。立方体の辺長を 100 mm から 200 mm に変更し、次に型エラーを入れ、最後に複数のメッシュを返す作例で復帰する手順です。ウィンドウの版、診断、カメラの維持を確認します。
 
 M5 は [make test-live](../scripts/verify-session.swift) で検証します。立方体の色を変更して待ち時間を入れずに `quarry look` を実行し、同じセッションの評価版、表示版、PNG 中央の色を照合します。途中で型エラーを入れ、古い画像を返さず、既存の PNG も上書きしないことを確認します。
+
+M6 は [GLBTests](../Tests/QuarryTests/GLBTests.swift) で合成した GLB を使い、階層変換、負のスケール、法線生成、入力破損と参照ファイルの差し替えを検査します。ローカルに変換済みの plain-base と照合用 JSON があれば、Blender の評価結果とインポート後の各部位を比較します。実際のビューワーでは [plain-base.qr](../examples/plain-base.qr) の正面・右側面を `look` で確認します。
 
 ## 試作を進める順序
 

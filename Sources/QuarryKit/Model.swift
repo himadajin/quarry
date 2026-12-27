@@ -28,26 +28,59 @@ public final class Model: @unchecked Sendable {
   public var vertexCount: Int { mesh.vertex_count }
   public var triangleCount: Int { mesh.index_count / 3 }
 
+  public let imported: Bool
+
   public static func check(_ data: Data) throws {
-    let handle = try compile(data, evaluate: false)
+    let handle = try compile(data, evaluate: false, assets: nil)
     qr_free(handle)
   }
 
-  public init(_ data: Data) throws {
-    handle = try Self.compile(data, evaluate: true)
+  public convenience init(_ data: Data, file: URL? = nil) throws {
+    try self.init(data, file: file, assets: file.map { Assets(file: $0) })
+  }
+
+  init(_ data: Data, file: URL?, assets: Assets?) throws {
+    if file?.pathExtension.lowercased() == "glb" {
+      let scene = try GLB(data)
+      handle = try Self.validated(
+        qr_import(scene.vertices, scene.vertices.count, scene.indices, scene.indices.count))
+      imported = true
+    } else {
+      handle = try Self.compile(data, evaluate: true, assets: assets)
+      imported = assets?.loaded.isEmpty == false
+    }
     mesh = qr_mesh(handle)
     let a = mesh.minimum
     let b = mesh.maximum
     bounds = Bounds(minimum: SIMD3(a.0, a.1, a.2), maximum: SIMD3(b.0, b.1, b.2))
   }
 
-  private static func compile(_ data: Data, evaluate: Bool) throws -> OpaquePointer {
-    let result = data.withUnsafeBytes { bytes in
-      qr_compile(bytes.bindMemory(to: UInt8.self).baseAddress, bytes.count, evaluate)
+  private static func compile(_ data: Data, evaluate: Bool, assets: Assets?) throws -> OpaquePointer
+  {
+    let result = withExtendedLifetime(assets) {
+      data.withUnsafeBytes { bytes in
+        let context = assets.map { Unmanaged.passUnretained($0).toOpaque() }
+        return qr_compile(
+          bytes.bindMemory(to: UInt8.self).baseAddress, bytes.count, evaluate, context
+        ) { context, path in
+          guard let context, let path else { return nil }
+          let assets = Unmanaged<Assets>.fromOpaque(context).takeUnretainedValue()
+          do { return try assets.load(String(cString: path)).handle } catch {
+            assets.failure = String(describing: error)
+            return nil
+          }
+        }
+      }
     }
+    return try validated(result, detail: assets?.failure)
+  }
+
+  private static func validated(_ result: OpaquePointer?, detail: String? = nil) throws
+    -> OpaquePointer
+  {
     guard let result else { throw Diagnostic("Could not allocate a compiler result") }
     if let error = qr_error(result) {
-      let diagnostic = Diagnostic(String(cString: error))
+      let diagnostic = Diagnostic(String(cString: error) + (detail.map { " (\($0))" } ?? ""))
       qr_free(result)
       throw diagnostic
     }

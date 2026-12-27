@@ -178,3 +178,31 @@ fn unfinished_edits_and_excessive_nesting_are_diagnostics() {
     );
     assert!(compile(&nested).unwrap_err().message.contains("nesting"));
 }
+
+#[test]
+fn asset_is_lazy_shared_and_transformable() {
+    let source = r#"fn main() -> [Mesh] {
+        let unused: Mesh = load_mesh("missing.glb")
+        let name: String = "素体.glb"
+        let base: Mesh = load_mesh(name)
+        [base, load_mesh(name).translate(Vec3(2, 0, 0)).paint(Color(1, 0, 0))]
+    }"#;
+    let mut reads = 0;
+    let mesh = quarry_core::compile(source)
+        .unwrap()
+        .evaluate_with(|path| {
+            assert_eq!(path, "素体.glb");
+            reads += 1;
+            Ok(quarry_core::compile("fn main() -> Mesh { cube(1) }")
+                .unwrap()
+                .evaluate()
+                .unwrap()
+                .into())
+        })
+        .unwrap();
+    assert_eq!(reads, 1);
+    assert_eq!(mesh.vertices.len(), 48);
+    assert_eq!(mesh.vertices[24].position[0], 1.5);
+    assert_eq!(mesh.vertices[24].color, [1., 0., 0.]);
+    assert!(quarry_core::compile("fn main() -> Mesh { load_mesh(1) }").is_err());
+}

@@ -2,6 +2,9 @@
 //! tessellate primitives. Transform and paint nodes don't copy input buffers.
 use crate::{Location, Result};
 use std::collections::HashMap;
+use std::sync::Arc;
+
+pub(crate) type Resolver<'a> = dyn FnMut(&str) -> std::result::Result<Arc<RenderMesh>, String> + 'a;
 
 type V3 = [f32; 3];
 pub(crate) type NodeId = usize;
@@ -27,8 +30,9 @@ pub(crate) enum Primitive {
     Cylinder(f32, f32),
 }
 
-#[derive(Clone, Copy)]
+#[derive(Clone)]
 pub(crate) enum Node {
+    Asset(Arc<str>),
     Source(Primitive),
     Translate(NodeId, V3),
     Rotate(NodeId, usize, f32),
@@ -45,18 +49,24 @@ impl Graph {
         id
     }
 
-    pub fn render(self, roots: &[NodeId], at: Location) -> Result<RenderMesh> {
+    pub fn render(
+        self,
+        roots: &[NodeId],
+        at: Location,
+        load: &mut Resolver<'_>,
+    ) -> Result<RenderMesh> {
         if roots.is_empty() {
             return Err(at.error("main returned an empty mesh list"));
         }
         let mut output = RenderMesh::default();
         let mut cache = HashMap::new();
+        let mut assets = HashMap::new();
         for &root in roots {
             let mut id = root;
             let mut pose = Pose::identity();
             let mut color = None;
             loop {
-                let (node, loc) = self.0[id];
+                let (node, loc) = self.0[id].clone();
                 match node {
                     Node::Translate(input, delta) => {
                         pose.origin = pose.point(delta);
@@ -70,6 +80,19 @@ impl Graph {
                         color.get_or_insert(tint);
                         id = input;
                     }
+                    Node::Asset(path) => {
+                        let mesh = match assets.entry(path) {
+                            std::collections::hash_map::Entry::Vacant(e) => {
+                                let mesh = load(e.key()).map_err(|message| {
+                                    loc.error(format!("{}: {message}", e.key()))
+                                })?;
+                                e.insert(mesh)
+                            }
+                            std::collections::hash_map::Entry::Occupied(e) => e.into_mut(),
+                        };
+                        output.append(mesh, pose, color, loc)?;
+                        break;
+                    }
                     Node::Source(source) => {
                         // One tessellation per shared source, even if poses differ.
                         let primitive = match cache.entry(id) {
@@ -78,7 +101,7 @@ impl Graph {
                             }
                             std::collections::hash_map::Entry::Occupied(e) => e.into_mut(),
                         };
-                        output.append(primitive, pose, color.unwrap_or([0.78, 0.84, 0.93]), loc)?;
+                        output.append(primitive, pose, color, loc)?;
                         break;
                     }
                 }
@@ -122,20 +145,29 @@ impl Pose {
 }
 
 impl RenderMesh {
-    fn append(&mut self, part: &Part, pose: Pose, color: V3, at: Location) -> Result<()> {
+    fn append(
+        &mut self,
+        part: &RenderMesh,
+        pose: Pose,
+        color: Option<V3>,
+        at: Location,
+    ) -> Result<()> {
         if self.vertices.len() + part.vertices.len() > 1_000_000 {
             return Err(at.error("preview exceeds one million vertices"));
         }
+        if self.indices.len() + part.indices.len() > 6_000_000 {
+            return Err(at.error("preview exceeds two million triangles"));
+        }
         let base = self.vertices.len() as u32;
-        for &(point, normal) in &part.vertices {
-            let position = pose.point(point);
+        for vertex in &part.vertices {
+            let position = pose.point(vertex.position);
             if position.iter().any(|x| !x.is_finite() || x.abs() > 1.0e7) {
                 return Err(at.error("position outside preview range"));
             }
             self.vertices.push(Vertex {
                 position,
-                normal: pose.direction(normal),
-                color,
+                normal: pose.direction(vertex.normal),
+                color: color.unwrap_or(vertex.color),
             });
         }
         self.indices.extend(part.indices.iter().map(|i| i + base));
@@ -144,7 +176,7 @@ impl RenderMesh {
 }
 
 impl Primitive {
-    fn build(self, at: Location) -> Result<Part> {
+    fn build(self, at: Location) -> Result<RenderMesh> {
         let size = match self {
             Self::Box(size) => size,
             Self::Sphere(r) => [r; 3],
@@ -154,26 +186,23 @@ impl Primitive {
             return Err(at.error("dimensions must be positive finite lengths"));
         }
         Ok(match self {
-            Self::Box(size) => Part::cuboid(size),
-            Self::Sphere(r) => Part::sphere(r),
-            Self::Cylinder(r, h) => Part::cylinder(r, h),
+            Self::Box(size) => RenderMesh::cuboid(size),
+            Self::Sphere(r) => RenderMesh::sphere(r),
+            Self::Cylinder(r, h) => RenderMesh::cylinder(r, h),
         })
     }
 }
 
-// Intermediate draw data. Keep hard edges split for per-face normals.
-#[derive(Default)]
-struct Part {
-    vertices: Vec<(V3, V3)>,
-    indices: Vec<u32>,
-}
-
 const SIDES: u32 = 48;
 
-impl Part {
+impl RenderMesh {
     fn vertex(&mut self, point: V3, normal: V3) -> u32 {
         let id = self.vertices.len() as u32;
-        self.vertices.push((point, normal));
+        self.vertices.push(Vertex {
+            position: point,
+            normal,
+            color: [0.78, 0.84, 0.93],
+        });
         id
     }
 

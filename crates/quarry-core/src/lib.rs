@@ -53,6 +53,14 @@ pub fn compile(source: &str) -> Result<Program> {
 impl Program {
     /// Evaluate main's defaults and materialize only its output meshes.
     pub fn evaluate(&self) -> Result<RenderMesh> {
-        eval::evaluate(self)
+        self.evaluate_with(|_| Err("no mesh resolver configured".to_string()))
+    }
+
+    /// Resolve assets only when a reachable graph source needs them.
+    pub fn evaluate_with(
+        &self,
+        mut load: impl FnMut(&str) -> std::result::Result<std::sync::Arc<RenderMesh>, String>,
+    ) -> Result<RenderMesh> {
+        eval::evaluate(self, &mut load)
     }
 }

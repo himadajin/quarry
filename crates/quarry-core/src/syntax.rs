@@ -54,7 +54,7 @@ fn lex(source: &str) -> Result<Vec<Token<'_>>> {
         let mut rest = line;
         loop {
             rest = rest.trim_start_matches(|c: char| c.is_ascii_whitespace());
-            // All tokens before a comment consist of ASCII characters.
+            // Columns are UTF-8 byte offsets, including inside string literals.
             at = Location {
                 line: i + 1,
                 column: line.len() - rest.len() + 1,
@@ -66,6 +66,16 @@ fn lex(source: &str) -> Result<Vec<Token<'_>>> {
                 break;
             }
             let len = match first {
+                b'"' => {
+                    let n = rest[1..]
+                        .find('"')
+                        .ok_or_else(|| at.error("unterminated string"))?
+                        + 2;
+                    if rest[..n].contains(['\\', '\0']) {
+                        return Err(at.error("string escapes and NUL are not supported"));
+                    }
+                    n
+                }
                 b'a'..=b'z' | b'A'..=b'Z' | b'_' => rest
                     .bytes()
                     .take_while(|x| x.is_ascii_alphanumeric() || *x == b'_')
@@ -265,7 +275,7 @@ impl<'a> Parser<'a> {
                 height,
                 kind: Kind::List(items),
             }
-        } else if t.text.starts_with(|c: char| c.is_ascii_digit()) {
+        } else if t.text.starts_with(|c: char| c.is_ascii_digit() || c == '"') {
             self.index += 1;
             Expr {
                 token: t,
