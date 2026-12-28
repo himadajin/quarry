@@ -1,0 +1,50 @@
+// Coordinates refer to the original 1086 x 1448 images, before zoom or crop.
+fn front() -> Reference {
+    orthographic_height(image("../local/lily-references/image-front.png"),
+        direction: Vec3(0, 0, -1), origin: Vec2(543.5, 1314),
+        top: 114, height: mm(1582), name: "front")
+}
+
+fn references() -> [Reference] {
+    [
+        front(),
+        orthographic_height(image("../local/lily-references/image-left.png"),
+            direction: Vec3(-1, 0, 0), origin: Vec2(545, 1344),
+            top: 132, height: mm(1582), name: "left"),
+        orthographic_height(image("../local/lily-references/image-right.png"),
+            direction: Vec3(1, 0, 0), origin: Vec2(538, 1344),
+            top: 132, height: mm(1582), name: "right"),
+    ]
+}
+
+fn hair_shell() -> Mesh {
+    // Above 1420 + 35 mm the front section rounds into an ellipsoidal dome.
+    let span: Float = mm(120);
+    capsule(radii: Vec3(mm(113), mm(127), mm(126)), span: span)
+        .translate(Vec3(0, mm(1455) - span / 2, -mm(3)))
+}
+
+fn fringe_path(offsets: [Float]) -> Curve {
+    // First lock in Lily's blockout, from the parting to the temple.
+    let pixels: [Vec2] = [Vec2(536, 126), Vec2(502, 160), Vec2(484, 198), Vec2(480, 234)];
+    front().project_curve(hair_shell(), pixels, offsets)
+}
+
+fn fringe(offsets: [Float]) -> Mesh {
+    let path: Curve = fringe_path(offsets);
+    path.strand(
+        widths:      [mm(12), mm(26), mm(24), 0],
+        thicknesses: [mm(3),  mm(9),  mm(8),  0],
+    )
+}
+
+// The final hairstyle differs from the blockout. Layer the new lock over
+// the existing hair in the dressed preview, leaving its tip on the guide.
+fn on_lily(tipDepth: Float = mm(0)) -> [Mesh] {
+    let lock: Mesh = fringe([mm(7), mm(18), mm(12), tipDepth]);
+    [load_mesh("../local/lily.glb"), lock.paint(Color(0.12, 0.79, 0.93))]
+}
+
+fn main(tipDepth: Float = mm(0)) -> Mesh {
+    fringe([0, 0, 0, tipDepth]).paint(Color(0.84, 0.86, 0.96))
+}

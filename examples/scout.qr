@@ -1,0 +1,36 @@
+// Scout. Lengths in the helper functions are in millimeters.
+fn at(m: Mesh, x: Float, y: Float, z: Float) -> Mesh {
+    m.translate(Vec3(mm(x), mm(y), mm(z)))
+}
+
+fn disk(radius: Float, depth: Float) -> Mesh {
+    cylinder(mm(radius), mm(depth)).rotate_x(deg(90))
+}
+
+fn main(eyeGap: Float = 12, tilt: Float = deg(-12)) -> [Mesh] {
+    let shell: Color = Color(1.0, 0.62, 0.19);
+    let ivory: Color = Color(0.92, 0.93, 0.89);
+    let ink: Color = Color(0.12, 0.16, 0.22);
+    let light: Color = Color(0.35, 0.96, 1);
+    let ear: Mesh = cylinder(mm(14), mm(12)).rotate_z(deg(90)).paint(ink);
+    let cap: Mesh = cylinder(mm(10), mm(13)).rotate_z(deg(90)).paint(ivory);
+    let foot: Mesh = cuboid(Vec3(mm(25), mm(13), mm(33))).paint(ink);
+    let eye: Mesh = disk(4.5, 2).paint(light);
+    let arm: Mesh = cylinder(mm(8), mm(26)).paint(ivory);
+    let hand: Mesh = sphere(mm(9)).paint(ink).at(0, -13, 0);
+    [
+        foot.at(-16, 6.5, 3), foot.at(16, 6.5, 3),
+        cylinder(mm(24), mm(35)).paint(ivory).at(0, 29, 0),
+        disk(7, 3).paint(shell).at(0, 29, 23),
+        arm.rotate_z(tilt).at(-32, 30, 0), arm.rotate_z(-tilt).at(32, 30, 0),
+        hand.rotate_z(tilt).at(-32, 30, 0), hand.rotate_z(-tilt).at(32, 30, 0),
+        sphere(mm(42)).paint(shell).at(0, 81, 0),
+        disk(34, 12).paint(ivory).at(0, 81, 25),
+        disk(30, 19).paint(ink).at(0, 81, 34),
+        eye.at(-eyeGap, 83, 44), eye.at(eyeGap, 83, 44),
+        ear.at(-42, 81, 0), ear.at(42, 81, 0),
+        cap.at(-43, 81, 0), cap.at(43, 81, 0),
+        cylinder(mm(2), mm(18)).paint(ink).at(0, 130, 0),
+        sphere(mm(6)).paint(ivory).at(0, 141, 0),
+    ]
+}

@@ -1,0 +1,11 @@
+local/
+local-*/
+tmp/
+tmp-*/
+
+.DS_Store
+
+/target/
+/.build/
+/.swiftpm/
+/output/

@@ -1,0 +1,8 @@
+// No external assets. Compare an untouched sphere with a highlighted soft pull.
+fn main(pull: Float = mm(22)) -> [Mesh] {
+    let base: Mesh = sphere(mm(50));
+    let top: Selection = base.select_sphere(Vec3(0, mm(50), 0), mm(60), core: 0.2);
+    let shaped: Mesh = base.move(top, Vec3(0, pull, 0));
+    [base.translate(Vec3(mm(-60), 0, 0)),
+     shaped.highlight(top, Color(1, 0.4, 0.06)).translate(Vec3(mm(60), 0, 0))]
+}

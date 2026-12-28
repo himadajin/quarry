@@ -1,0 +1,30 @@
+// Measurements are in the evaluated plain-base pose, Y up and +Z forward.
+// Select each side on the same rest mesh, then combine the two soft masks.
+fn pair(base: Mesh, x: Float, y: Float, z: Float, radii: Vec3) -> Selection {
+    let left: Selection = base.select_ellipsoid(Vec3(x, y, z), radii, core: 0.18);
+    let right: Selection = base.select_ellipsoid(Vec3(-x, y, z), radii, core: 0.18);
+    left | right
+}
+
+fn main(cheek: Float = mm(2.5), jaw: Float = 0.92, chin: Float = mm(1.5),
+        masks: Float = 0) -> Mesh {
+    let base: Mesh = load_mesh("../local/plain-base.glb");
+    let skin: Selection = base.select_part("Head") & base.select_material("01a  Skin | Face");
+    let mouth: Selection = base.select_ellipsoid(
+        Vec3(0, mm(1329), mm(91)), Vec3(mm(26), mm(18), mm(28)), core: 0.78);
+    let face: Selection = skin * !mouth;
+    let cheeks: Selection = face * pair(base, mm(51), mm(1338), mm(65),
+                                       Vec3(mm(37), mm(25), mm(61)));
+    let jawline: Selection = face * pair(base, mm(29), mm(1308), mm(56),
+                                        Vec3(mm(46), mm(42), mm(59)));
+    let tip: Selection = face * base.select_ellipsoid(
+        Vec3(0, mm(1301), mm(74)), Vec3(mm(32), mm(20), mm(32)), core: 0.25);
+
+    // Set masks to 1 to inspect the frozen weights on the result.
+    base.inflate(cheeks, cheek)
+        .scale(jawline, Vec3(jaw, 1, 1), pivot: Vec3(0, 0, 0))
+        .move(tip, Vec3(0, -chin, 0))
+        .highlight(cheeks * masks, Color(1, 0.39, 0.06))
+        .highlight(jawline * masks, Color(0.04, 0.70, 0.98))
+        .highlight(tip * masks, Color(0.64, 0.24, 1))
+}

@@ -1,0 +1,28 @@
+// The image names refer to which way Lily faces on screen.
+// Each floor center maps to the world origin. 1582 mm includes the shoes and hair.
+fn front() -> Reference {
+    orthographic_height(image("../local/lily-references/image-front.png"),
+        direction: Vec3(0, 0, -1), origin: Vec2(543.5, 1314),
+        top: 114, height: mm(1582), name: "front")
+}
+
+fn references() -> [Reference] {
+    let height: Float = mm(1582);
+    [
+        front(),
+        orthographic_height(image("../local/lily-references/image-left.png"),
+            direction: Vec3(-1, 0, 0), origin: Vec2(545, 1344),
+            top: 132, height: height, name: "left"),
+        orthographic_height(image("../local/lily-references/image-back.png"),
+            direction: Vec3(0, 0, 1), origin: Vec2(543.5, 1346),
+            top: 129, height: height, name: "back"),
+        orthographic_height(image("../local/lily-references/image-right.png"),
+            direction: Vec3(1, 0, 0), origin: Vec2(538, 1344),
+            top: 132, height: height, name: "right"),
+    ]
+}
+
+// Leave the original proportions and the pose intact for comparison.
+fn main() -> Mesh {
+    load_mesh("../local/plain-base.glb")
+}

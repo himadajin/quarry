@@ -1,0 +1,4 @@
+module CQuarry {
+    header "quarry.h"
+    export *
+}
