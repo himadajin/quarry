@@ -94,12 +94,18 @@ public final class Model: Sendable {
 
   init(geometry: Geometry, assets: Assets?) throws {
     self.geometry = geometry
+    // Match the same canonical Unicode equality used by the viewer and CLI.
+    var names = Set<String>()
     references = try (0..<qr_reference_count(geometry.handle)).map { index in
       var raw = QrReference()
       guard qr_reference(geometry.handle, index, &raw) else {
         throw Diagnostic("Invalid reference")
       }
-      return try Reference(raw, assets: assets)
+      let reference = try Reference(raw, assets: assets)
+      guard names.insert(reference.name).inserted else {
+        throw Diagnostic("\(raw.line):\(raw.column): duplicate reference name '\(reference.name)'")
+      }
+      return reference
     }
   }
 

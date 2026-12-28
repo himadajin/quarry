@@ -32,6 +32,11 @@ impl Reference {
         if name.trim().is_empty() || name.chars().any(char::is_control) || name.len() > 128 {
             return Err(at.error("expected a non-empty reference name (at most 128 bytes)"));
         }
+        if name.contains(',') || name.trim() != name.as_ref() {
+            return Err(at.error(
+                "reference names cannot contain commas or surrounding whitespace. Specify name: \"front\"",
+            ));
+        }
         if !scale.is_finite() || scale <= 0. {
             return Err(at.error("reference scale must be a positive finite length per pixel"));
         }

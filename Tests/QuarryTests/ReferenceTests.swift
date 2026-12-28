@@ -61,6 +61,20 @@ private struct Document {
 }
 
 final class ReferenceTests: XCTestCase {
+  func testCanonicalNamesResolveUnambiguously() throws {
+    let doc = try Document()
+    defer { doc.clean() }
+    let source = calibrated.replacingOccurrences(of: "\"front\"", with: "\"が\"")
+    let duplicate = source.replacingOccurrences(of: "\"left\"", with: "\"か\u{3099}\"")
+    XCTAssertThrowsError(try Model(Data(duplicate.utf8), file: doc.file)) {
+      XCTAssertTrue(String(describing: $0).contains("duplicate reference name"))
+    }
+    let distinct = source.replacingOccurrences(of: "\"left\"", with: "\"側面 A\"")
+    let model = try Model(Data(distinct.utf8), file: doc.file)
+    XCTAssertEqual(try model.references.named("か\u{3099}").direction, [0, 0, -1])
+    XCTAssertEqual(try model.references.named("側面 A").direction, [-1, 0, 0])
+  }
+
   func testBridgeImageReuseAndDiagnostic() throws {
     let doc = try Document()
     defer { doc.clean() }

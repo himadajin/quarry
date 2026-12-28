@@ -138,6 +138,22 @@ fn invalid_calibrations_and_mixed_lists_have_diagnostics() {
             "name",
         ),
         (
+            r#"orthographic(image("a"),Vec3(0,0,1),Vec2(0,0),1,name:"front, A")"#,
+            "comma",
+        ),
+        (
+            r#"orthographic(image("front, A.png"),Vec3(0,0,1),Vec2(0,0),1)"#,
+            "name:",
+        ),
+        (
+            r#"orthographic(image("a"),Vec3(0,0,1),Vec2(0,0),1,name:" front")"#,
+            "whitespace",
+        ),
+        (
+            r#"orthographic(image("a"),Vec3(0,0,1),Vec2(0,0),1,name:"front　")"#,
+            "whitespace",
+        ),
+        (
             r#"orthographic(image("a"),Vec3(0,0,1),Vec2(0,0),1)"#,
             "duplicate",
         ),
