@@ -1,6 +1,7 @@
 import Foundation
 import Metal
 import XCTest
+import simd
 
 @testable import QuarryKit
 @testable import QuarryMetal
@@ -8,6 +9,75 @@ import XCTest
 final class CurveTests: XCTestCase {
   private let root = URL(fileURLWithPath: #filePath)
     .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+
+  func testLilyBangsLeaveTheIrisesClear() throws {
+    let base = root.appendingPathComponent("local/lily-bangs-base.glb")
+    let plates = ["front", "left", "right"].map {
+      root.appendingPathComponent("local/lily-references/image-\($0).png")
+    }
+    guard ([base] + plates).allSatisfy({ FileManager.default.fileExists(atPath: $0.path) }) else {
+      throw XCTSkip("Run make bangs to prepare the local Lily preview")
+    }
+    let scene = try GLB(Data(contentsOf: base))
+    let names = Set(scene.parts.map(\.name))
+    XCTAssertTrue(names.isDisjoint(with: ["Hair  |  Fringe", "Hair  |  Temple locks"]))
+    XCTAssertTrue(names.isSuperset(of: ["Head", "Hair  |  Side locks", "Hair  |  Ribbons"]))
+
+    let file = root.appendingPathComponent("examples/lily-bangs.qr")
+    let model = try Model(Data(contentsOf: file), file: file)
+    typealias Point = SIMD3<Float>
+    // main returns the unrotated base first, then the new locks. Cast rays
+    // against just the added triangles, ignoring the character's own eyelids.
+    try model.withBuffers { vertices, indices in
+      let floats = vertices.bindMemory(to: Float.self)
+      let ids = indices.bindMemory(to: UInt32.self)
+      func vertex(_ index: Int) -> Point {
+        let i = Int(ids[index]) * 9
+        return Point(floats[i], floats[i + 1], floats[i + 2])
+      }
+      XCTAssertTrue(ids.starts(with: scene.indices))
+      XCTAssertGreaterThan(ids.count, scene.indices.count)
+      for (name, profile) in [("Iris.L", "left"), ("Iris.R", "right")] {
+        let eye = scene.parts.filter { $0.name == name }.flatMap { $0.vertices }.map { id in
+          let v = scene.vertices[id].position
+          return Point(v.0, v.1, v.2)
+        }
+        let low = try XCTUnwrap(eye.map(\.y).min())
+        let high = try XCTUnwrap(eye.map(\.y).max())
+        for view in ["front", profile] {
+          let ref = try model.references.named(view)
+          let ray = -ref.direction
+          let horizontal = eye.map { dot($0, ref.right) }
+          let left = try XCTUnwrap(horizontal.min())
+          let right = try XCTUnwrap(horizontal.max())
+          var hidden = Set<Int>()
+          for i in stride(from: scene.indices.count, to: ids.count, by: 3) {
+            let a = vertex(i)
+            let b = vertex(i + 1)
+            let c = vertex(i + 2)
+            let bottom = min(a.y, b.y, c.y)
+            let top = max(a.y, b.y, c.y)
+            guard bottom <= high, top >= low else { continue }
+            let x = SIMD3(dot(a, ref.right), dot(b, ref.right), dot(c, ref.right))
+            guard x.min() <= right, x.max() >= left else { continue }
+            let ab = b - a
+            let ac = c - a
+            let h = cross(ray, ac)
+            let det = dot(ab, h)
+            guard abs(det) > 1e-12 else { continue }
+            for (j, p) in eye.enumerated() where p.y >= bottom && p.y <= top {
+              let u = dot(p - a, h) / det
+              guard u >= 0 && u <= 1 else { continue }
+              let q = cross(p - a, ab)
+              let v = dot(ray, q) / det
+              if v >= 0 && u + v <= 1 && dot(ac, q) / det > 0 { hidden.insert(j) }
+            }
+          }
+          XCTAssertEqual(hidden.count, 0, "\(name) in \(view), out of \(eye.count) samples")
+        }
+      }
+    }
+  }
 
   @MainActor func testPerspectiveShadingSurvivesUniformRescaling() async throws {
     guard MTLCreateSystemDefaultDevice() != nil else { throw XCTSkip("A Metal device is required") }

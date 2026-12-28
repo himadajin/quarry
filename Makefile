@@ -76,3 +76,18 @@ variants: build
 	.build/$(CONFIG)/quarry variants examples/lily-fringe.qr --param tipDepth --values -10mm,0mm,+10mm \
 		--reference front,left --frame-mm -18,1477,62,242 --width 768 --height 768 \
 		--contour --opacity 0.55 --output output/lily-variants
+
+.PHONY: bangs bangs-only
+local/lily-bangs-base.glb: local/lily.glb scripts/lily-bangs-base.py
+	python3 scripts/lily-bangs-base.py "$<" "$@"
+
+bangs: build local/lily-bangs-base.glb
+	.build/$(CONFIG)/quarry view examples/lily-bangs.qr --reference front --frame-mm 0,1440,15,355 --opacity 0
+
+# Keep a single editable source. This generated view needs just the three plates.
+output/lily-bangs-only.qr: examples/lily-bangs.qr
+	mkdir -p output
+	grep -Fv 'load_mesh("../local/lily-bangs-base.glb")' "$<" > "$@"
+
+bangs-only: build output/lily-bangs-only.qr
+	.build/$(CONFIG)/quarry view output/lily-bangs-only.qr --reference front --frame-mm 0,1465,60,280 --contour --opacity 0.65

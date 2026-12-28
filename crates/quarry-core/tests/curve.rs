@@ -32,8 +32,12 @@ fn cross(a: V, b: V) -> V {
     ]
 }
 
-// Verify a single closed component, including edit edges across split caps.
 fn check_strand(mesh: &RenderMesh) {
+    check_strands(mesh, 1);
+}
+
+// Check closed, genus-zero components including edit edges across split caps.
+fn check_strands(mesh: &RenderMesh, count: usize) {
     let mut edges = HashMap::new();
     for v in &mesh.vertices {
         assert!(v.position.iter().all(|v| v.is_finite()));
@@ -59,7 +63,46 @@ fn check_strand(mesh: &RenderMesh) {
         }
     }
     assert!(edges.values().all(|&v| v == (2, 0)));
-    assert_eq!(mesh.edit_count() + mesh.indices.len() / 3, edges.len() + 2);
+    assert_eq!(
+        mesh.edit_count() + mesh.indices.len() / 3,
+        edges.len() + 2 * count
+    );
+}
+
+#[test]
+fn lily_full_bangs_retain_closed_locks_and_the_front_design() {
+    // As in make bangs-only, isolate the generated geometry. The image
+    // calibration works without loading the private plates or the GLB.
+    let source = include_str!("../../../examples/lily-bangs.qr")
+        .lines()
+        .filter(|line| !line.contains("load_mesh("))
+        .collect::<Vec<_>>()
+        .join("\n");
+    let program = compile(&source).unwrap();
+    let refs = program.references().unwrap();
+    let (snapshot, mesh) = program.snapshot(|_| panic!("unexpected import")).unwrap();
+    check_strands(&mesh, 14);
+    let mut batch = snapshot.variants("tipDepth").unwrap();
+    let mut previous = None;
+    for depth in [-24., -20., -14.] {
+        let mesh = batch.evaluate(depth / 1000.).unwrap();
+        // Between the eyes the central tip is the lowest point of the fringe.
+        let tip = mesh
+            .vertices
+            .iter()
+            .map(|v| v.position)
+            .filter(|p| p[0].abs() < 0.02)
+            .min_by(|a, b| a[1].total_cmp(&b[1]))
+            .unwrap();
+        let [u, v] = refs[0].project(tip);
+        near(u, 541., 0.001);
+        near(v, 249., 0.001);
+        let side = refs[1].project(tip)[0];
+        if let Some((z, x)) = previous {
+            near(x - side, (depth as f32 - z) * 1212. / 1582., 0.001);
+        }
+        previous = Some((depth as f32, side));
+    }
 }
 
 fn center(mesh: &RenderMesh, sample: usize) -> V {

@@ -220,6 +220,26 @@ fn main(tipDepth: Float = mm(0)) -> Mesh {
 - 失敗した案は `error` と空の `images` を返し、後の案も処理します。1 案以上成功すれば終了コードは 0 です。全案失敗時は診断一覧を返し、一覧 PNG を作らず 1 で終了します。通常の評価が失敗している版や不明な引数・視点では比較を開始しません。
 - 候補の値は今回の要求だけに適用します。ファイル、通常表示、カメラを変更せず、自動採用もしません。採用する値は Codex がソースに反映します。
 
+## Lily の前髪全体を差し替える
+
+[lily-bangs.qr](examples/lily-bangs.qr) は、正面画像から投影した12束と、頭頂の分け目に沿って3D空間で作った2束を合わせた作例です。[制作記録と次の開発候補](docs/lily-bangs.md)に造形の判断、検査結果、作業時間の内訳をまとめました。
+
+| コマンド | 開くもの |
+|---|---|
+| `make bangs` | 衣装付きの Lily に新しい前髪を付けた状態。左右の横顔は `[` / `]`、斜めはドラッグで確認 |
+| `make bangs-only` | 前髪だけの輪郭と参考画像。**Model** で毛束単体に切り替え |
+
+どちらも上記の正面・左右の PNG を使います。`make bangs` は `make lily` と同じ衣装付き GLB と Python 3 も使います。旧前髪とこめかみを表示対象から外した作業用 GLB を生成し、元の GLB と .blend は保持します。編集するファイルは `examples/lily-bangs.qr` です。前髪単体の `output/lily-bangs-only.qr` は `make bangs-only` で再生成します。
+
+中央の毛先を3案比較するには、次を実行します。中央の列が採用値です。
+
+```sh
+.build/release/quarry variants examples/lily-bangs.qr \
+  --param tipDepth --values -24mm,-20mm,-14mm --reference front,left \
+  --frame-mm 0,1440,98,168 --width 704 --height 624 --opacity 0 \
+  --output output/lily-bangs
+```
+
 ## 起動中のビューワーから画像を取得する
 
 `make view MODEL=examples/scout.qr` で開いたまま、Codex または別のターミナルから実行します。
