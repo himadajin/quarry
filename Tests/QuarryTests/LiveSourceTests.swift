@@ -1,6 +1,7 @@
 import Foundation
-import QuarryKit
 import XCTest
+
+@testable import QuarryKit
 
 @MainActor final class LiveSourceTests: XCTestCase {
   private var updates: [Update] = []
@@ -17,6 +18,49 @@ import XCTest
 
   private func source(_ size: Int) -> Data {
     Data("fn main() -> Mesh { cube(mm(\(size))) }".utf8)
+  }
+
+  func testIdlePollingSkipsContentsButDetectsUnreportedAssetReplacement() async throws {
+    let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: false)
+    defer { try? FileManager.default.removeItem(at: dir) }
+    let file = dir.appendingPathComponent("main.qr")
+    let asset = dir.appendingPathComponent("part.glb")
+    try Data(#"fn main() -> Mesh { load_mesh("part.glb") }"#.utf8).write(to: file)
+    let bytes = Data(repeating: 0, count: 64)
+    try bytes.write(to: asset)
+    let loader = Loader()
+    let first = try await loader.read(file, excluding: nil, compiler: nil)
+    let initial = try XCTUnwrap(first).snapshot
+    XCTAssertEqual(initial.inputs.count, 1)
+    func checkIdle(_ snapshot: Loader.Snapshot) async throws {
+      let poll = try await loader.read(file, excluding: snapshot, compiler: nil, poll: true) {
+        url in
+        XCTFail("An idle poll read \(url.path)")
+        return FileSnapshot(url)
+      }
+      XCTAssertNil(poll)
+    }
+    try await checkIdle(initial)
+    // Atomic replacement by identical bytes changes the watch, not the revision.
+    try bytes.write(to: asset, options: .atomic)
+    let same = try await loader.read(file, excluding: initial, compiler: nil, poll: true)
+    let rearmed = try XCTUnwrap(same)
+    XCTAssertNil(rearmed.result)
+    try await checkIdle(rearmed.snapshot)
+    // In-place overwrite of the same length, with no vnode notification.
+    try Data(repeating: 1, count: bytes.count).write(to: asset)
+    let changed = try await loader.read(
+      file, excluding: rearmed.snapshot, compiler: nil, poll: true)
+    XCTAssertNotNil(changed?.result)
+    let next = try XCTUnwrap(changed).snapshot
+    try await checkIdle(next)
+    let replacement = source(125)
+    let explicit = try await loader.read(file, excluding: next, compiler: nil) { url in
+      url == file ? .contents(replacement) : FileSnapshot(url)
+    }
+    XCTAssertNotNil(
+      explicit?.result, "An explicit refresh must compare bytes even with identical metadata")
   }
 
   func testRefreshReadsSavedBytesWithoutWaitingForWatcher() async throws {
