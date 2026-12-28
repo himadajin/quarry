@@ -7,6 +7,9 @@ use std::sync::Arc;
 
 type Load = unsafe extern "C" fn(*mut c_void, *const c_char) -> *const QrResult;
 
+/// Opaque owned result from qr_compile, qr_import or qr_variant, including
+/// failures. Its owner must keep it alive while any views or strings are
+/// borrowed, then release it once with qr_free.
 #[derive(Default)]
 pub struct QrResult {
     mesh: Arc<RenderMesh>,
@@ -87,7 +90,8 @@ fn run(
 /// # Safety
 /// If length is nonzero, source must be readable for that many bytes.
 /// A supplied callback must return null or a handle valid until qr_compile
-/// returns. Context must stay alive during all synchronous calls.
+/// returns. Context must stay alive during all synchronous calls. The callback
+/// may read its path string only during the call and retains its own handle.
 /// The caller owns the result and must release it once with qr_free.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn qr_compile(
@@ -108,8 +112,9 @@ pub unsafe extern "C" fn qr_compile(
 }
 
 /// # Safety
-/// base must be a live compilation, parameter a non-null C string. The
-/// returned batch owns a snapshot and is released once with qr_variants_free.
+/// base must be a live QrResult and parameter a valid non-null C string for
+/// this call. Only an evaluated compilation provides a snapshot. The returned
+/// batch can outlive base and must be released once with qr_variants_free.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn qr_variants(
     base: *const QrResult,
@@ -141,7 +146,8 @@ pub unsafe extern "C" fn qr_variants_error(batch: *const QrVariants) -> *const c
 
 /// # Safety
 /// batch must be live and exclusively borrowed during evaluation. Each
-/// returned mesh has its own lifetime and must be released with qr_free.
+/// returned QrResult, including an error, can outlive the batch and must
+/// be released once with qr_free.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn qr_variant(batch: *mut QrVariants, value: f64) -> *mut QrResult {
     let result = std::panic::catch_unwind(|| {
@@ -307,8 +313,9 @@ pub unsafe extern "C" fn qr_reference(
 }
 
 /// # Safety
-/// result must be a live handle from qr_compile. The returned pointer is
-/// null on success and otherwise valid until qr_free.
+/// result must be a live QrResult from qr_compile, qr_import or qr_variant.
+/// The returned pointer is null on success. Otherwise it borrows a read-only
+/// C string until qr_free(result).
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn qr_error(result: *const QrResult) -> *const c_char {
     let r = unsafe { &*result };
@@ -316,8 +323,9 @@ pub unsafe extern "C" fn qr_error(result: *const QrResult) -> *const c_char {
 }
 
 /// # Safety
-/// result must be a live handle from qr_compile. Do not retain pointers
-/// after qr_free. A check-only run or an error returns zero counts.
+/// result must be a live QrResult from qr_compile, qr_import or qr_variant.
+/// All pointers in the returned view are read-only borrows until qr_free(result).
+/// A check-only run or an error returns zero counts.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn qr_mesh(result: *const QrResult) -> QrMesh {
     let owner = unsafe { &*result };
@@ -348,13 +356,17 @@ pub unsafe extern "C" fn qr_mesh(result: *const QrResult) -> QrMesh {
 }
 
 /// # Safety
-/// result must be uniquely owned and previously returned by qr_compile.
+/// result must be null or a uniquely owned, live QrResult from qr_compile,
+/// qr_import or qr_variant. End all borrows before freeing it exactly once.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn qr_free(result: *mut QrResult) {
     if !result.is_null() {
         drop(unsafe { Box::from_raw(result) });
     }
 }
+
+#[cfg(test)]
+mod layout_tests;
 
 #[cfg(test)]
 mod tests {
@@ -386,8 +398,50 @@ mod tests {
     }
 
     #[test]
-    fn layouts_and_lifetimes() {
-        assert_eq!(std::mem::size_of::<Vertex>(), 36);
+    fn imported_mesh_outlives_inputs_and_snapshot_outlives_resolver() {
+        unsafe extern "C" fn load(context: *mut c_void, _: *const c_char) -> *const QrResult {
+            context.cast()
+        }
+        let src =
+            br#"fn main(x: Float=0) -> Mesh { load_mesh("part.glb").translate(Vec3(x,0,0)) }"#;
+        unsafe {
+            let imported = {
+                let vertices = [[0., 0., 0.], [1., 0., 0.], [0., 1., 0.]].map(|position| Vertex {
+                    position,
+                    normal: [0., 0., 1.],
+                    color: [1.; 3],
+                });
+                let indices = [0, 1, 2];
+                qr_import(
+                    vertices.as_ptr(),
+                    3,
+                    indices.as_ptr(),
+                    3,
+                    indices.as_ptr(),
+                    ptr::null(),
+                    0,
+                    ptr::null(),
+                    0,
+                )
+            };
+            assert!(qr_error(imported).is_null());
+            assert_eq!(qr_mesh(imported).maximum, [1., 1., 0.]);
+            let base = qr_compile(src.as_ptr(), src.len(), true, imported.cast(), Some(load));
+            qr_free(imported);
+            assert!(qr_error(base).is_null());
+            let batch = qr_variants(base, c"x".as_ptr());
+            qr_free(base);
+            assert!(qr_variants_error(batch).is_null());
+            let moved = qr_variant(batch, 2.);
+            qr_variants_free(batch);
+            assert!(qr_error(moved).is_null());
+            assert_eq!(qr_mesh(moved).maximum, [3., 1., 0.]);
+            qr_free(moved);
+        }
+    }
+
+    #[test]
+    fn compiled_results_own_their_mesh_or_diagnostic() {
         let s = b"fn main() -> Mesh { cube(1) }";
         unsafe {
             let ok = qr_compile(s.as_ptr(), s.len(), true, ptr::null_mut(), None);

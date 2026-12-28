@@ -4,8 +4,11 @@
 #include <stddef.h>
 #include <stdint.h>
 
-// Private Rust/Swift boundary. All views are immutable and borrowed from result.
-// The source bytes need only remain valid for the duration of qr_compile.
+// Private Rust/Swift boundary. qr_compile, qr_import and qr_variant each
+// return a distinct owned QrResult, including on failure. Call qr_free once
+// per result. Pass only live handles to accessors. The pointers in QrMesh
+// and QrReference and the string returned by qr_error are read-only borrows
+// valid until that result is freed. Copy them to keep data beyond that point.
 typedef struct QrResult QrResult;
 typedef struct {
     float position[3];
@@ -35,12 +38,17 @@ typedef struct {
     float direction[3], right[3], up[3], origin[2], scale;
 } QrReference;
 
-// Synchronous resolver. Returned handles stay owned by context until qr_compile returns.
+// Source bytes and context are borrowed until qr_compile returns. The optional
+// synchronous resolver borrows path only during the callback. It returns NULL
+// or a live QrResult kept alive by the host until qr_compile returns.
 typedef const QrResult *(*QrLoad)(void *context, const char *path);
 QrResult *qr_compile(const uint8_t *source, size_t length, bool evaluate, void *context, QrLoad load);
 
-// One batch holds its own immutable program and resolved imports. Evaluate
-// serially. Each result owns its mesh, while cameras stay with the base model.
+// qr_variants borrows base and parameter only for this call. The returned
+// batch retains its own program and resolved imports. Access it serially and
+// release it once with qr_variants_free, including on error. The error string
+// is borrowed from the batch. Candidate results can outlive the batch.
+// Camera metadata remains on the base result.
 typedef struct QrVariants QrVariants;
 QrVariants *qr_variants(const QrResult *base, const char *parameter);
 const char *qr_variants_error(const QrVariants *batch);
