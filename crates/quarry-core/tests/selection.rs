@@ -212,6 +212,84 @@ fn unreachable_selections_are_lazy() {
 }
 
 #[test]
+fn mirrors_preserve_outward_winding_normals_and_inflation() {
+    let result = preview(
+        "fn main() -> [Mesh] {
+            let m: Mesh = cube(0.1);
+            let origin: Vec3 = Vec3(0,0,0);
+            let all: Selection = m.select_sphere(origin,1,core:1);
+            let x: Mesh = m.scale(all,Vec3(-1,1,1),origin);
+            let xy: Mesh = x.scale(all,Vec3(1,-1,1),origin);
+            [m, x, xy, x.inflate(all,0.01), m.scale(all,Vec3(-2,-1,-1),origin)]
+        }",
+    );
+    for (part, extent) in [0.05, 0.05, 0.05, 0.05 + 0.01 / 3f32.sqrt(), 0.10]
+        .into_iter()
+        .enumerate()
+    {
+        for v in &result.vertices[part * 24..(part + 1) * 24] {
+            close(v.position[0].abs(), extent);
+            close(v.normal.iter().map(|x| x.abs()).sum(), 1.);
+            assert!((0..3).any(|i| v.position[i] * v.normal[i] > 0.));
+        }
+    }
+    for tri in result.indices.chunks_exact(3) {
+        let [a, b, c] = [0, 1, 2].map(|i| result.vertices[tri[i] as usize]);
+        let cross =
+            |j: usize, k: usize| (b.position[j] - a.position[j]) * (c.position[k] - a.position[k]);
+        let mut dot = 0.;
+        for i in 0..3 {
+            let (j, k) = ((i + 1) % 3, (i + 2) % 3);
+            dot += (cross(j, k) - cross(k, j)) * a.normal[i];
+        }
+        assert!(dot > 0.);
+    }
+}
+
+#[test]
+fn mirror_plane_transforms_authored_normals_even_without_motion() {
+    let mut vertices = vec![point(0., 0.), point(1., 0.), point(0., 1.)];
+    vertices[0].normal = [0.6, 0., 0.8];
+    let input =
+        Arc::new(RenderMesh::from_import(vertices, vec![0, 1, 2], vec![0, 1, 2], vec![]).unwrap());
+    let result = compile(
+        r#"fn main() -> Mesh {
+        let m: Mesh = load_mesh("flat.glb");
+        let all: Selection = m.select_sphere(Vec3(0,0,0),2,core:1);
+        m.scale(all, Vec3(1,1,-2), Vec3(0,0,0))
+    }"#,
+    )
+    .unwrap()
+    .evaluate_with(|_| Ok(input.clone()))
+    .unwrap();
+    assert_eq!(result.indices, [0, 2, 1]);
+    assert_eq!(result.vertices[1].normal, [0., 0., -1.]);
+    close(result.vertices[0].normal[0], 3. / 13f32.sqrt());
+    close(result.vertices[0].normal[2], -2. / 13f32.sqrt());
+}
+
+#[test]
+fn negative_scale_requires_a_full_selection_and_nonsingular_transform() {
+    for (radius, scale) in [("0.1", "-1,1,1"), ("2", "-1,0,1")] {
+        let program = compile(&format!(
+            "fn main() -> Mesh {{
+                let m: Mesh = cube(1);
+                let s: Selection = m.select_sphere(Vec3(0.5,0.5,0.5),{radius},core:1);
+                m.scale(s,Vec3({scale}),Vec3(0,0,0))
+            }}"
+        ))
+        .unwrap();
+        assert!(
+            program
+                .evaluate()
+                .unwrap_err()
+                .to_string()
+                .contains("negative scale")
+        );
+    }
+}
+
+#[test]
 fn inflate_uses_one_direction_per_edit_point_and_preserves_hard_edges() {
     let mesh = preview(
         "fn main() -> Mesh {

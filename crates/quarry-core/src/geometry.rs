@@ -53,6 +53,7 @@ struct Mesh {
     base: Arc<RenderMesh>,
     shape: Option<Arc<Shape>>,
     pose: Pose,
+    reversed: bool,
     color: Color,
 }
 
@@ -75,6 +76,7 @@ impl Mesh {
             base,
             shape: None,
             pose: Pose::identity(),
+            reversed: false,
             color: Color::Original,
         }
     }
@@ -207,7 +209,14 @@ impl RenderMesh {
             });
         }
         self.layout.append(&part.layout, self.indices.len());
-        self.indices.extend(part.indices.iter().map(|i| i + base));
+        if mesh.reversed {
+            for tri in part.indices.chunks_exact(3) {
+                self.indices
+                    .extend([tri[0] + base, tri[2] + base, tri[1] + base]);
+            }
+        } else {
+            self.indices.extend(part.indices.iter().map(|i| i + base));
+        }
         Ok(())
     }
 }
