@@ -45,7 +45,7 @@ impl Selection {
             }
             Selector::Ellipsoid {
                 center,
-                radii,
+                mut radii,
                 core,
             } => {
                 if radii.iter().any(|&r| !r.is_finite() || r <= 0.) {
@@ -54,11 +54,23 @@ impl Selection {
                 if !(0. ..=1.).contains(&core) {
                     return Err(at.error("selection core fraction must be in 0...1"));
                 }
+                // Translation rounds world positions before we subtract the
+                // center. Allow for one rounding per axis, bounded in units
+                // of the radius even for very distant or tiny selections.
+                let inner_squared = if core == 1. {
+                    for (r, c) in radii.iter_mut().zip(center) {
+                        *r += (c.abs() * f32::EPSILON).min(*r * (32. * f32::EPSILON));
+                    }
+                    // Normalization and the dot product also round at the surface.
+                    1. + 8. * f32::EPSILON
+                } else {
+                    core * core
+                };
                 for (id, w) in weights.iter_mut().enumerate() {
                     let p = mesh.position(id);
                     let normalized = std::array::from_fn(|i| (p[i] - center[i]) / radii[i]);
                     let d2 = super::dot(normalized, normalized);
-                    if d2 <= core * core {
+                    if d2 <= inner_squared {
                         *w = 1.;
                     } else if d2 < 1. {
                         let t = (1. - d2.sqrt()) / (1. - core);

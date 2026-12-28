@@ -46,6 +46,41 @@ fn smooth_falloff_and_zero_weights_on_split_corners() {
 }
 
 #[test]
+fn hard_selections_include_the_generated_boundary_only() {
+    for (shape, pick) in [
+        ("sphere(mm(50))", "select_sphere(Vec3(0,0,0),mm(50),core:1)"),
+        (
+            "sphere(mm(50)).translate(Vec3(0,1.4,0))",
+            "select_sphere(Vec3(0,1.4,0),mm(50),core:1)",
+        ),
+        (
+            "capsule(Vec3(0.04,0.07,0.09),0)",
+            "select_ellipsoid(Vec3(0,0,0),Vec3(0.04,0.07,0.09),core:1)",
+        ),
+    ] {
+        let m = preview(&format!(
+            "fn main() -> Mesh {{
+            let m: Mesh = {shape};
+            m.highlight(m.{pick},Color(1,0,0))
+        }}"
+        ));
+        assert!(
+            m.vertices.iter().all(|v| v.color == [1., 0., 0.]),
+            "{shape}"
+        );
+    }
+    for (radius, core) in [("49.999", "1"), ("50", "0.5")] {
+        let m = preview(&format!(
+            "fn main() -> Mesh {{
+            let m: Mesh = sphere(mm(50)).paint(Color(0,0,0));
+            m.highlight(m.select_sphere(Vec3(0,0,0),mm({radius}),core:{core}),Color(1,0,0))
+        }}"
+        ));
+        assert!(m.vertices.iter().all(|v| v.color[0] < 1e-6));
+    }
+}
+
+#[test]
 fn selection_algebra_and_precedence() {
     for (expr, expected) in [
         ("a | b", 0.8),
