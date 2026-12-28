@@ -28,6 +28,13 @@ private func triangle(
                   {"bufferView":1,"componentType":5121,"count":3,"type":"SCALAR"},
                   {"bufferView":0,"componentType":5126,"count":3,"type":"SCALAR"}]}
     """
+  let keys = ids ?? .zero
+  return makeGLB(
+    json, floats: [keys.x, 0, 0, 0, keys.y, x, 0, 0, keys.z, 0, 1, 0],
+    indices: [0, 1, lastIndex, 0])
+}
+
+private func makeGLB(_ json: String, floats: [Float], indices: [UInt8]) -> Data {
   var text = Data(json.utf8)
   while !text.count.isMultiple(of: 4) { text.append(32) }
   var data = Data()
@@ -36,19 +43,52 @@ private func triangle(
   }
   word(0x4654_6c67)
   word(2)
-  word(UInt32(28 + text.count + 52))
+  let size = UInt32(floats.count * 4 + indices.count)
+  word(28 + UInt32(text.count) + size)
   word(UInt32(text.count))
   word(0x4e4f_534a)
   data.append(text)
-  word(52)
+  word(size)
   word(0x004e_4942)
-  let keys = ids ?? .zero
-  for f: Float in [keys.x, 0, 0, 0, keys.y, x, 0, 0, keys.z, 0, 1, 0] { word(f.bitPattern) }
-  data.append(contentsOf: [0, 1, lastIndex, 0])
+  for f in floats { word(f.bitPattern) }
+  data.append(contentsOf: indices)
   return data
 }
 
 final class GLBTests: XCTestCase {
+  func testOnlyIndexedPointsContributeToBoundsAndSharedEditIDs() throws {
+    // Two materials share one accessor, two corners and an unused outlier.
+    for withNormals in [true, false] {
+      let normal = withNormals ? #","NORMAL":1"# : ""
+      let json = """
+        {"asset":{"version":"2.0"},"scenes":[{"nodes":[0]}],"nodes":[{"mesh":0}],
+         "meshes":[{"primitives":[
+          {"attributes":{"POSITION":0\(normal)},"indices":2,"material":0},
+          {"attributes":{"POSITION":0\(normal)},"indices":3,"material":1}]}],
+         "materials":[{"name":"A"},{"name":"B"}],"buffers":[{"byteLength":126}],
+         "bufferViews":[{"buffer":0,"byteLength":120},
+                        {"buffer":0,"byteOffset":120,"byteLength":6}],
+         "accessors":[{"bufferView":0,"componentType":5126,"count":5,"type":"VEC3"},
+                      {"bufferView":0,"byteOffset":60,"componentType":5126,"count":5,"type":"VEC3"},
+                      {"bufferView":1,"componentType":5121,"count":3,"type":"SCALAR"},
+                      {"bufferView":1,"byteOffset":3,"componentType":5121,"count":3,"type":"SCALAR"}]}
+        """
+      let bytes = makeGLB(
+        json,
+        floats: [
+          0, 0, 0, 1, 0, 0, 1, 1, 0, 0, 1, 0, 100, 100, 0,
+          0, 0, 1, 0, 0, 1, 0, 0, 1, 0, 0, 1, 0, 0, 1,
+        ], indices: [0, 1, 2, 0, 2, 3, 0, 0])
+      let model = try Model(bytes, file: URL(fileURLWithPath: "parts.glb"))
+      XCTAssertEqual(model.bounds.maximum, SIMD3(1, 1, 0))
+      XCTAssertEqual(model.vertexCount, 6)
+      XCTAssertEqual(model.editVertexCount, 4)
+      let scene = try GLB(bytes)
+      XCTAssertEqual(scene.parts.map(\.material), ["A", "B"])
+      XCTAssertEqual(scene.indices.map { scene.drawToEdit[Int($0)] }, [0, 1, 2, 0, 2, 3])
+    }
+  }
+
   func testHierarchicalReflectionAndFlatNormals() throws {
     let scene = try GLB(triangle())
     XCTAssertEqual(scene.vertices.count, 3)

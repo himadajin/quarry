@@ -113,8 +113,7 @@ struct GLB {
     }
     let count = index?.count ?? pos.count
     guard count.isMultiple(of: 3), normal == nil || normal?.count == pos.count,
-      pos.count <= 1_000_000, count <= 6_000_000 - indices.count,
-      (normal == nil ? count : pos.count) <= 1_000_000 - vertices.count
+      count <= 6_000_000 - indices.count
     else {
       throw Diagnostic("Invalid GLB primitive counts or preview budget exceeded")
     }
@@ -148,6 +147,7 @@ struct GLB {
         position: (p.x, p.y, p.z), normal: (v.x, v.y, v.z), color: (rgb[0], rgb[1], rgb[2]))
     }
     func emit(_ i: Int, _ v: QrVertex) throws {
+      guard vertices.count < 1_000_000 else { throw Diagnostic("GLB vertex budget exceeded") }
       if let identity {
         let value = Float(bitPattern: bytes.word(identity.start + i * identity.stride))
         guard let id = UInt32(exactly: value), id < 1 << 24 else {
@@ -168,11 +168,9 @@ struct GLB {
       }
       vertices.append(v)
     }
-    if let normal {
-      for i in 0..<pos.count {
-        try emit(i, vertex(point(i), normals * normal.vector(bytes, i)))
-      }
-    }
+    // Draw vertices are local to a material. Only referenced elements count
+    // towards bounds and budgets. Keep the original index for edit identity.
+    var draw: [Int: UInt32] = [:]
     func corner(_ i: Int) throws -> Int {
       let j = index?.index(bytes, i) ?? i
       guard j < pos.count else { throw Diagnostic("GLB vertex index out of range") }
@@ -182,10 +180,17 @@ struct GLB {
       let a = try corner(i)
       let b = try corner(determinant < 0 ? i + 2 : i + 1)
       let c = try corner(determinant < 0 ? i + 1 : i + 2)
-      if normal != nil {
-        indices.append(UInt32(first + a))
-        indices.append(UInt32(first + b))
-        indices.append(UInt32(first + c))
+      if let normal {
+        for j in [a, b, c] {
+          if let existing = draw[j] {
+            indices.append(existing)
+          } else {
+            let id = UInt32(vertices.count)
+            try emit(j, vertex(point(j), normals * normal.vector(bytes, j)))
+            draw[j] = id
+            indices.append(id)
+          }
+        }
       } else {
         let p = try point(a)
         let q = try point(b)
