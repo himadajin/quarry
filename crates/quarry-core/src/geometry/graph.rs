@@ -1,7 +1,7 @@
 //! Mesh, Curve and Selection handles point into the same append-only DAG. Evaluate
 //! reachable nodes in insertion order and release values after their last use.
 use super::{
-    Curve, Edit, Mesh, Primitive, RenderMesh, Resolver, Selection, Selector, V3,
+    Curve, DrawSize, Edit, Mesh, Primitive, RenderMesh, Resolver, Selection, Selector, V3,
     projection::Projection,
 };
 use crate::{Location, Reference, Result};
@@ -138,15 +138,33 @@ impl Graph {
             return Err(at.error("main returned an empty geometry list"));
         }
         let mut uses = vec![0usize; self.0.len()];
+        // A value may feed many intermediate nodes but only appear once
+        // in the output, or be listed repeatedly without extra evaluation.
+        let mut copies = vec![0usize; self.0.len()];
+        let mut size = DrawSize::default();
         let mut values: Vec<Option<Value>> = vec![None; self.0.len()];
         if let Some(cache) = &mut cache {
             cache.prepare(&self);
         }
         for &root in roots {
             uses[root] += 1;
+            copies[root] += 1;
         }
         for (id, (node, _)) in self.0.iter().enumerate().rev() {
             if uses[id] != 0 {
+                // Forward output demand through topology-preserving nodes
+                // only. Selection inputs and projection guides are temporary.
+                let count = std::mem::take(&mut copies[id]);
+                match *node {
+                    Node::Translate(input, _)
+                    | Node::Rotate(input, ..)
+                    | Node::Paint(input, _)
+                    | Node::Edit(input, ..) => copies[input] += count,
+                    Node::Source(primitive) => {
+                        size = size.checked_add(primitive.size(), count, at)?;
+                    }
+                    _ => copies[id] = count,
+                }
                 if let Some(cache) = &mut cache
                     && let Some(hits) = cache.projections.get(&id)
                 {
@@ -259,10 +277,22 @@ impl Graph {
                     Value::Mesh(mesh)
                 }
             };
+            // Imports, sweeps and curve previews now have a known size.
+            if copies[id] != 0 {
+                let part = match &result {
+                    Value::Mesh(mesh) => mesh.base.size(),
+                    Value::Curve(curve) => curve.preview_size(),
+                    _ => unreachable!("only geometry can be displayed"),
+                };
+                size = size.checked_add(part, copies[id], at)?;
+            }
             values[id] = Some(result);
         }
 
         let mut output = RenderMesh::default();
+        output.vertices.reserve_exact(size.vertices);
+        output.indices.reserve_exact(size.indices);
+        output.layout.draw_to_edit.reserve_exact(size.vertices);
         for &root in roots {
             // A list can repeat a curve. Tessellate its preview just once.
             let result = values[root].as_mut().expect("evaluated root");
@@ -278,6 +308,7 @@ impl Graph {
                 values[root] = None;
             }
         }
+        debug_assert_eq!(output.size(), size);
         Ok(output)
     }
 }

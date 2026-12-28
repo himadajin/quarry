@@ -233,14 +233,14 @@ fn mirrors_preserve_outward_winding_normals_and_inflation() {
             assert!((0..3).any(|i| v.position[i] * v.normal[i] > 0.));
         }
     }
-    for tri in result.indices.chunks_exact(3) {
+    for tri in result.indices.as_chunks::<3>().0 {
         let [a, b, c] = [0, 1, 2].map(|i| result.vertices[tri[i] as usize]);
         let cross =
             |j: usize, k: usize| (b.position[j] - a.position[j]) * (c.position[k] - a.position[k]);
         let mut dot = 0.;
-        for i in 0..3 {
+        for (i, n) in a.normal.iter().enumerate() {
             let (j, k) = ((i + 1) % 3, (i + 2) % 3);
-            dot += (cross(j, k) - cross(k, j)) * a.normal[i];
+            dot += (cross(j, k) - cross(k, j)) * n;
         }
         assert!(dot > 0.);
     }

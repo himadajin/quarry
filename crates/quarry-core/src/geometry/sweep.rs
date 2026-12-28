@@ -1,7 +1,7 @@
 //! Sweep elliptical sections along a sampled curve. Width and thickness are
 //! full diameters. A pointed end is a single vertex, never a collapsed ring.
 use super::{
-    Curve, RenderMesh, add, check_point, cross,
+    Curve, DrawSize, RenderMesh, add, check_point, cross,
     curve::{STEPS, Sample},
     dot, mul, sub, unit,
 };
@@ -10,9 +10,20 @@ use crate::{Location, Result};
 const SIDES: u32 = 16;
 
 impl Curve {
+    pub(super) fn preview_size(&self) -> DrawSize {
+        // One ring per sample and two flat caps with their own rim vertices.
+        let sides = SIDES as usize;
+        DrawSize {
+            vertices: self.samples.len() * sides + 2 * (sides + 1),
+            indices: self.samples.len() * sides * 6,
+        }
+    }
+
     pub(super) fn preview(&self, at: Location) -> Result<RenderMesh> {
         let diameter = vec![0.001; self.count];
-        self.strand(&diameter, &diameter, 0., at)
+        let mesh = self.strand(&diameter, &diameter, 0., at)?;
+        debug_assert_eq!(mesh.size(), self.preview_size());
+        Ok(mesh)
     }
 
     pub(super) fn strand(

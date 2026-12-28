@@ -34,6 +34,30 @@ pub struct RenderMesh {
     pub(crate) layout: crate::topology::Layout,
 }
 
+#[derive(Clone, Copy, Default, Debug, PartialEq, Eq)]
+struct DrawSize {
+    vertices: usize,
+    indices: usize,
+}
+
+impl DrawSize {
+    fn checked_add(self, part: Self, copies: usize, at: Location) -> Result<Self> {
+        let vertices = self
+            .vertices
+            .saturating_add(part.vertices.saturating_mul(copies));
+        let indices = self
+            .indices
+            .saturating_add(part.indices.saturating_mul(copies));
+        if vertices > 1_000_000 {
+            return Err(at.error("preview exceeds one million vertices"));
+        }
+        if indices > 6_000_000 {
+            return Err(at.error("preview exceeds two million triangles"));
+        }
+        Ok(Self { vertices, indices })
+    }
+}
+
 #[derive(Clone, Copy, PartialEq)]
 pub(crate) enum Primitive {
     Box(V3),
@@ -190,14 +214,16 @@ impl Pose {
 }
 
 impl RenderMesh {
+    fn size(&self) -> DrawSize {
+        DrawSize {
+            vertices: self.vertices.len(),
+            indices: self.indices.len(),
+        }
+    }
+
     fn append(&mut self, mesh: &Mesh, at: Location) -> Result<()> {
         let part = &mesh.base;
-        if self.vertices.len() + part.vertices.len() > 1_000_000 {
-            return Err(at.error("preview exceeds one million vertices"));
-        }
-        if self.indices.len() + part.indices.len() > 6_000_000 {
-            return Err(at.error("preview exceeds two million triangles"));
-        }
+        self.size().checked_add(part.size(), 1, at)?;
         let base = self.vertices.len() as u32;
         for (draw, &edit) in part.edit_indices().iter().enumerate() {
             let position = mesh.position(edit as usize);
@@ -210,7 +236,7 @@ impl RenderMesh {
         }
         self.layout.append(&part.layout, self.indices.len());
         if mesh.reversed {
-            for tri in part.indices.chunks_exact(3) {
+            for tri in part.indices.as_chunks::<3>().0 {
                 self.indices
                     .extend([tri[0] + base, tri[2] + base, tri[1] + base]);
             }
@@ -222,6 +248,31 @@ impl RenderMesh {
 }
 
 impl Primitive {
+    // Check output size before allocating any primitive buffers. Rounded
+    // shapes have two poles and one extra ring for a nonzero straight span.
+    fn size(self) -> DrawSize {
+        let rounded = |sides: u32, span: bool| {
+            let rings = sides / 2 - 1 + u32::from(span);
+            let points = (rings * sides) as usize;
+            DrawSize {
+                vertices: points + 2,
+                indices: points * 6,
+            }
+        };
+        match self {
+            Self::Box(_) => DrawSize {
+                vertices: 24,
+                indices: 36,
+            },
+            Self::Sphere(_) => rounded(SIDES, false),
+            Self::Cylinder(..) => DrawSize {
+                vertices: 4 * SIDES as usize + 2,
+                indices: 12 * SIDES as usize,
+            },
+            Self::Capsule(radii, span) => rounded(CAPSULE_SIDES, span / radii[1] > 0.),
+        }
+    }
+
     fn build(self, at: Location) -> Result<RenderMesh> {
         let size = match self {
             Self::Box(size) => size,
@@ -244,7 +295,7 @@ impl Primitive {
             Self::Capsule(radii, span) => {
                 // Use a finer surface for guides. Scale the unit cross-section
                 // and apply the inverse transpose to the smooth normals.
-                let mut mesh = RenderMesh::rounded(1., span / radii[1], 256);
+                let mut mesh = RenderMesh::rounded(1., span / radii[1], CAPSULE_SIDES);
                 for v in &mut mesh.vertices {
                     v.position = std::array::from_fn(|i| v.position[i] * radii[i]);
                     v.normal = unit(std::array::from_fn(|i| v.normal[i] / radii[i]))
@@ -276,11 +327,13 @@ impl Primitive {
             Self::Sphere(_) | Self::Capsule(..) => {}
         }
         mesh.set_mapping(ids).map_err(|message| at.error(message))?;
+        debug_assert_eq!(mesh.size(), self.size());
         Ok(mesh)
     }
 }
 
 const SIDES: u32 = 48;
+const CAPSULE_SIDES: u32 = 256;
 
 impl RenderMesh {
     fn vertex(&mut self, point: V3, normal: V3) -> u32 {
