@@ -8,16 +8,16 @@ fn disk(radius: Float, depth: Float) -> Mesh {
 }
 
 fn main(eyeGap: Float = 12, tilt: Float = deg(-12)) -> [Mesh] {
-    let shell: Color = Color(1.0, 0.62, 0.19)
-    let ivory: Color = Color(0.92, 0.93, 0.89)
-    let ink: Color = Color(0.12, 0.16, 0.22)
-    let light: Color = Color(0.35, 0.96, 1)
-    let ear: Mesh = cylinder(mm(14), mm(12)).rotate_z(deg(90)).paint(ink)
-    let cap: Mesh = cylinder(mm(10), mm(13)).rotate_z(deg(90)).paint(ivory)
-    let foot: Mesh = cuboid(Vec3(mm(25), mm(13), mm(33))).paint(ink)
-    let eye: Mesh = disk(4.5, 2).paint(light)
-    let arm: Mesh = cylinder(mm(8), mm(26)).paint(ivory)
-    let hand: Mesh = sphere(mm(9)).paint(ink).at(0, -13, 0)
+    let shell: Color = Color(1.0, 0.62, 0.19);
+    let ivory: Color = Color(0.92, 0.93, 0.89);
+    let ink: Color = Color(0.12, 0.16, 0.22);
+    let light: Color = Color(0.35, 0.96, 1);
+    let ear: Mesh = cylinder(mm(14), mm(12)).rotate_z(deg(90)).paint(ink);
+    let cap: Mesh = cylinder(mm(10), mm(13)).rotate_z(deg(90)).paint(ivory);
+    let foot: Mesh = cuboid(Vec3(mm(25), mm(13), mm(33))).paint(ink);
+    let eye: Mesh = disk(4.5, 2).paint(light);
+    let arm: Mesh = cylinder(mm(8), mm(26)).paint(ivory);
+    let hand: Mesh = sphere(mm(9)).paint(ink).at(0, -13, 0);
     [
         foot.at(-16, 6.5, 3), foot.at(16, 6.5, 3),
         cylinder(mm(24), mm(35)).paint(ivory).at(0, 29, 0),

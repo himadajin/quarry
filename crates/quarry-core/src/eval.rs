@@ -1,6 +1,6 @@
 use crate::{
     Location, Reference, Result,
-    check::{Builtin, Expr, Op, Program, Type},
+    check::{Builtin, Expr, Op, Program, Statement, Type},
     geometry::{Edit, Graph, Node, NodeId, Primitive, RenderMesh, Selector},
 };
 use std::sync::Arc;
@@ -148,8 +148,13 @@ impl<'a> Eval<'a> {
             };
             locals.push(v);
         }
-        for binding in &f.bindings {
-            locals.push(self.expr(binding, &locals, depth + 1)?);
+        for statement in &f.statements {
+            match statement {
+                Statement::Let(value) => locals.push(self.expr(value, &locals, depth + 1)?),
+                Statement::Discard(expr) => {
+                    self.expr(expr, &locals, depth + 1)?;
+                }
+            }
         }
         self.expr(&f.body, &locals, depth + 1)
     }

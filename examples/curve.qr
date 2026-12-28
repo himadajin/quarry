@@ -5,12 +5,12 @@ fn path() -> Curve {
         Vec3(-mm(6), mm(115), mm(5)),
         Vec3(-mm(15), mm(58), mm(14)),
         Vec3(mm(12), 0, mm(24)),
-    ]
+    ];
     curve(points, normal: Vec3(0, 1, 1))
 }
 
 fn main(twist: Float = deg(24)) -> Mesh {
-    let widths: [Float] = [mm(8), mm(34), mm(29), 0]
+    let widths: [Float] = [mm(8), mm(34), mm(29), 0];
     path().strand(widths, thicknesses: [mm(4), mm(12), mm(9), 0], twist: twist)
         .paint(Color(0.50, 0.76, 0.94))
 }

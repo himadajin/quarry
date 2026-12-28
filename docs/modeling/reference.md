@@ -15,7 +15,7 @@ fn front() -> Reference {
 fn references() -> Reference { front() }
 
 fn main() -> Mesh {
-    let center: Vec3 = front().unproject(Vec2(132, 164))
+    let center: Vec3 = front().unproject(Vec2(132, 164));
     sphere(mm(42)).translate(center)
 }
 ```

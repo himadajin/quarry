@@ -1,4 +1,4 @@
 fn main(size: Float = mm(100)) -> Mesh {
-    let shape: Mesh = cube(size)
+    let shape: Mesh = cube(size);
     shape
 }

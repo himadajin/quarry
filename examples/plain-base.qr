@@ -1,5 +1,5 @@
 // Generate the local preview with make plain-base.
 fn main() -> Mesh {
-    let base: Mesh = load_mesh("../local/plain-base.glb")
+    let base: Mesh = load_mesh("../local/plain-base.glb");
     base
 }

@@ -78,8 +78,14 @@ pub struct Program {
 pub(crate) struct Function {
     pub at: Location,
     pub defaults: Vec<Option<Expr>>,
-    pub bindings: Vec<Expr>,
+    pub statements: Vec<Statement>,
     pub body: Expr,
+}
+
+#[derive(Debug)]
+pub(crate) enum Statement {
+    Let(Expr),
+    Discard(Expr),
 }
 
 #[derive(Debug)]
@@ -471,24 +477,30 @@ pub(crate) fn check(functions: Vec<syntax::Function<'_>>) -> Result<Program> {
             );
             scope.bind(p.name, param.ty)?;
         }
-        let mut bindings = Vec::new();
-        for b in &f.bindings {
-            let value = scope.expr(&b.value)?;
-            let annotation = b.ty.map_err(|at| {
-                at.error(format!(
-                    "missing type annotation for '{}'. Try 'let {}: {} = …'",
-                    b.name.text, b.name.text, value.ty
-                ))
-            })?;
-            let ty = Type::parse(annotation)?;
-            bindings.push(value.expect(ty)?);
-            scope.bind(b.name, ty)?;
+        let mut statements = Vec::with_capacity(f.statements.len());
+        for statement in f.statements {
+            statements.push(match statement {
+                syntax::Statement::Let { name, ty, value } => {
+                    let value = scope.expr(&value)?;
+                    let annotation = ty.map_err(|at| {
+                        at.error(format!(
+                            "missing type annotation for '{}'. Try 'let {}: {} = …;'",
+                            name.text, name.text, value.ty
+                        ))
+                    })?;
+                    let ty = Type::parse(annotation)?;
+                    let value = value.expect(ty)?;
+                    scope.bind(name, ty)?;
+                    Statement::Let(value)
+                }
+                syntax::Statement::Discard(expr) => Statement::Discard(scope.expr(&expr)?),
+            });
         }
         let body = scope.expr(&f.body)?.expect(sig.result)?;
         checked.push(Function {
             at: f.name.at,
             defaults,
-            bindings,
+            statements,
             body,
         });
     }

@@ -7,7 +7,7 @@ fn front() -> Reference {
 }
 
 fn references() -> [Reference] {
-    let height: Float = mm(1582)
+    let height: Float = mm(1582);
     [
         front(),
         orthographic_height(image("../local/lily-references/image-left.png"),

@@ -182,8 +182,8 @@ func verify() throws {
 
   let selection = """
     fn main() -> Mesh {
-        let base: Mesh = sphere(mm(50)).paint(Color(0,0,1))
-        let cap: Selection = base.select_sphere(Vec3(0,0,mm(50)),mm(30),core:0.5)
+        let base: Mesh = sphere(mm(50)).paint(Color(0,0,1));
+        let cap: Selection = base.select_sphere(Vec3(0,0,mm(50)),mm(30),core:0.5);
         base.inflate(cap,mm(2)).highlight(cap, Color(1,0,0))
     }
     """
@@ -264,9 +264,9 @@ func verify() throws {
     let code = """
       \(cameras)
       fn main(tipDepth: Float=mm(\(depth)), tipU: Float=\(tip)) -> Mesh {
-          let surface: Mesh = cube(mm(120)).translate(Vec3(0,0,-mm(60)))
+          let surface: Mesh = cube(mm(120)).translate(Vec3(0,0,-mm(60)));
           let path: Curve = front().project_curve(surface,
-              [Vec2(160,80), Vec2(160,120), Vec2(tipU,160)], offsets: [0,0,tipDepth])
+              [Vec2(160,80), Vec2(160,120), Vec2(tipU,160)], offsets: [0,0,tipDepth]);
           path.strand([mm(14),mm(36),0], [mm(12),mm(26),0]).paint(Color(1,0,0))
       }
       """

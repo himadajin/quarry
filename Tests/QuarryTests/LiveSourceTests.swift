@@ -121,7 +121,7 @@ import XCTest
     try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: false)
     defer { try? FileManager.default.removeItem(at: dir) }
     let file = dir.appendingPathComponent("invalid.qr")
-    try Data("fn main() -> Mesh { let x = cube(1) x }".utf8).write(to: file)
+    try Data("fn main() -> Mesh { let x = cube(1); x }".utf8).write(to: file)
     let watcher = LiveSource(file: file) { self.updates.append($0) }
     watcher.start()
     defer { watcher.stop() }

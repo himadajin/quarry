@@ -8,8 +8,8 @@ fn wheel(radius: Float, width: Float = mm(10)) -> Mesh {
 }
 
 fn main(gap: Float = mm(60)) -> [Mesh] {
-    let part: Mesh = wheel(mm(20))
-    let x: Float = gap / 2
+    let part: Mesh = wheel(mm(20));
+    let x: Float = gap / 2;
     [part.translate(Vec3(-x, 0, 0)), part.translate(Vec3(x, 0, 0))]
 }
 ```
@@ -19,11 +19,24 @@ fn main(gap: Float = mm(60)) -> [Mesh] {
 ## 関数と束縛
 
 - `fn` の各引数、戻り値、`let` には型を書きます。関数内では引数と、それまでに定義した不変の束縛が使えます。再代入や同じ名前の再定義はできません。
-- 関数本体は 0 個以上の `let` と最後の 1 式です。`let` の末尾のセミコロンは任意です。最後の式には付けません。
+- 関数本体は 0 個以上の文と、戻り値になる末尾の式で構成します。`let` 文と式文は必ず `;` で終えます。末尾の式には `;` を付けません。
+- `expr;` は式を評価し、結果を捨てる文です。捨てた式も型検査を受けます。形状は[遅延評価](development/evaluation.md)されるため、結果に使われないメッシュは生成されません。
 - 関数は定義順にかかわらず呼び出せます。[組み込み関数](standard-library.md)を含めて関数名は一意です。
 - 引数の既定値には前の引数が使えます。`main` の引数にはすべて既定値が必要です。
 - 位置引数を先に、名前付き引数を後に書きます。`wheel(mm(20), width: mm(12))` のように指定します。引数リストと配列の末尾にはカンマを置けます。
 - `mesh.paint(color)` は `paint(mesh, color)` と同じです。先頭の引数をドットの左側に置く記法（UFCS）は自作関数にも使えます。
+
+改行は文を区切りません。次の関数は 2 行にわたって引き算を行い、その結果の符号を反転して返します。`adjustment;` のセミコロンが、引き算と次の行の負号を区切ります。
+
+```rust
+fn offset(x: Float, adjustment: Float) -> Float {
+    let value: Float = x
+        - adjustment;
+    -value
+}
+```
+
+末尾を `-value;` とすると戻り値がなくなるため、コンパイルエラーになります。関数定義の閉じ括弧 `}` にも `;` は付けません。
 
 ## 入出力
 

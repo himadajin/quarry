@@ -44,13 +44,13 @@ fn image_points_drive_geometry_without_image_io() {
     let program = compile(
         r#"
         fn front() -> Reference {
-            let photo: Image = image("images/正面.v1.png")
+            let photo: Image = image("images/正面.v1.png");
             photo.orthographic(direction: Vec3(0,0,-2), origin: Vec2(200,500), scale: mm(2))
         }
         fn references() -> Reference { front() }
         fn main() -> Mesh {
-            let r: Reference = front()
-            let uv: Vec2 = r.project(Vec3(0.1,0.8,1))
+            let r: Reference = front();
+            let uv: Vec2 = r.project(Vec3(0.1,0.8,1));
             cube(0.02).translate(r.unproject(uv, depth: mm(20)))
         }
     "#,
@@ -143,7 +143,7 @@ fn invalid_calibrations_and_mixed_lists_have_diagnostics() {
         ),
     ] {
         let program = compile(&format!(
-            "{prefix}fn references() -> [Reference] {{ let r: Reference = {expr} [r,r] }}"
+            "{prefix}fn references() -> [Reference] {{ let r: Reference = {expr}; [r,r] }}"
         ))
         .unwrap();
         let err = program.references().unwrap_err();

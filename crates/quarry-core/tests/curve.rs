@@ -203,15 +203,15 @@ fn free_curve_and_section_profiles_are_editable_and_deterministic() {
         )));
     }
     let two = render(&format!(
-        "fn main()->[Curve] {{ let c: Curve={path} [c,c] }}"
+        "fn main()->[Curve] {{ let c: Curve={path}; [c,c] }}"
     ));
     let one = render(&format!("fn main()->Curve {{ {path} }}"));
     check_strand(&one);
     assert_eq!(two.vertices, one.vertices.repeat(2));
     let changed = render(&format!(
         "fn main()->Mesh {{
-        let m: Mesh = {path}.strand([0.1,0.1,0],[0.1,0.1,0])
-        let s: Selection = m.select_sphere(Vec3(0,0,0), 0.08, core: 1)
+        let m: Mesh = {path}.strand([0.1,0.1,0],[0.1,0.1,0]);
+        let s: Selection = m.select_sphere(Vec3(0,0,0), 0.08, core: 1);
         m.move(s, Vec3(0.01,0,0))
     }}"
     ));
@@ -260,10 +260,10 @@ fn first_hit_uses_deformed_world_positions_even_behind_the_origin() {
     let code = format!(
         r#"{CAMERA}
         fn main() -> Mesh {{
-            let box: Mesh = cube(mm(100)).translate(Vec3(0,0,-mm(250)))
-            let all: Selection = box.select_sphere(Vec3(0,0,0), mm(500), core: 1)
-            let target: Mesh = box.move(all, Vec3(0,0,mm(20)))
-            let p: Curve = front().project_curve(target,[Vec2(0,-20), Vec2(0,0)])
+            let box: Mesh = cube(mm(100)).translate(Vec3(0,0,-mm(250)));
+            let all: Selection = box.select_sphere(Vec3(0,0,0), mm(500), core: 1);
+            let target: Mesh = box.move(all, Vec3(0,0,mm(20)));
+            let p: Curve = front().project_curve(target,[Vec2(0,-20), Vec2(0,0)]);
             p.strand([mm(8),0], [mm(4),0])
         }}"#
     );
@@ -280,10 +280,10 @@ fn projected_curves_are_lazy_share_assets_and_accept_back_faces() {
     let source = format!(
         r#"{CAMERA}
         fn main() -> [Mesh] {{
-            let unused: Curve = front().project_curve(load_mesh("skip.glb"), [])
+            let unused: Curve = front().project_curve(load_mesh("skip.glb"), []);
             let p: Curve = front().project_curve(load_mesh("target.glb"),
-                [Vec2(0,-10), Vec2(0,10)], offsets: [0, mm(3)])
-            let m: Mesh = p.strand([mm(3),0], [mm(2),0])
+                [Vec2(0,-10), Vec2(0,10)], offsets: [0, mm(3)]);
+            let m: Mesh = p.strand([mm(3),0], [mm(2),0]);
             [m, p.strand([mm(4),0], [mm(2),0])]
         }}"#
     );
@@ -331,7 +331,7 @@ fn offsets_follow_the_view_ray_for_side_and_oblique_images() {
             }}
             fn main() -> Mesh {{
                 let path: Curve = references().project_curve(cube(2),
-                    [Vec2(90,100),Vec2(100,100)], offsets:[0,mm(10)])
+                    [Vec2(90,100),Vec2(100,100)], offsets:[0,mm(10)]);
                 path.strand([mm(1),0], [mm(1),0])
             }}"#
         );

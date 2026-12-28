@@ -17,7 +17,7 @@ pub(crate) struct Function<'a> {
     pub name: Token<'a>,
     pub params: Vec<Param<'a>>,
     pub result: TypeName<'a>,
-    pub bindings: Vec<Binding<'a>>,
+    pub statements: Vec<Statement<'a>>,
     pub body: Expr<'a>,
 }
 
@@ -27,11 +27,14 @@ pub(crate) struct Param<'a> {
     pub default: Option<Expr<'a>>,
 }
 
-pub(crate) struct Binding<'a> {
-    pub name: Token<'a>,
-    // Keep a missing annotation's location for a type-aware diagnostic.
-    pub ty: std::result::Result<TypeName<'a>, Location>,
-    pub value: Expr<'a>,
+pub(crate) enum Statement<'a> {
+    Let {
+        name: Token<'a>,
+        // Keep a missing annotation's location for a type-aware diagnostic.
+        ty: std::result::Result<TypeName<'a>, Location>,
+        value: Expr<'a>,
+    },
+    Discard(Expr<'a>),
 }
 
 pub(crate) struct Expr<'a> {
@@ -223,26 +226,55 @@ impl<'a> Parser<'a> {
         self.require("->")?;
         let result = self.ty()?;
         self.require("{")?;
-        let mut bindings = Vec::new();
-        while self.eat("let") {
-            let name = self.name()?;
-            let ty = if self.peek().text == "=" {
-                Err(self.peek().at)
-            } else {
-                Ok(self.annotation(name)?)
-            };
-            self.require("=")?;
+        let mut statements = Vec::new();
+        let body = loop {
+            let token = self.peek();
+            if token.text == "}" {
+                return Err(token.at.error("expected a final expression before '}'"));
+            }
+            if token.text == ";" {
+                return Err(token.at.error("expected an expression before ';'"));
+            }
+            if self.eat("let") {
+                let name = self.name()?;
+                let ty = if self.peek().text == "=" {
+                    Err(self.peek().at)
+                } else {
+                    Ok(self.annotation(name)?)
+                };
+                self.require("=")?;
+                let value = self.expr(0, 0)?;
+                if !self.eat(";") {
+                    return Err(self.peek().at.error(format!(
+                        "expected ';' after let binding '{}' (newlines do not end statements)",
+                        name.text
+                    )));
+                }
+                statements.push(Statement::Let { name, ty, value });
+                continue;
+            }
             let value = self.expr(0, 0)?;
-            self.eat(";");
-            bindings.push(Binding { name, ty, value });
-        }
-        let body = self.expr(0, 0)?;
-        self.require("}")?;
+            if self.eat("}") {
+                break value;
+            }
+            let end = self.peek();
+            if !self.eat(";") {
+                return Err(end
+                    .at
+                    .error("expected ';' after statement or '}' after final expression"));
+            }
+            if self.peek().text == "}" {
+                return Err(end
+                    .at
+                    .error("missing final expression: remove ';' to return this value"));
+            }
+            statements.push(Statement::Discard(value));
+        };
         Ok(Function {
             name,
             params,
             result,
-            bindings,
+            statements,
             body,
         })
     }

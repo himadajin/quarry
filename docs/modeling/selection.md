@@ -4,8 +4,8 @@
 
 ```rust
 fn main(pull: Float = mm(20)) -> Mesh {
-    let base: Mesh = sphere(mm(50))
-    let top: Selection = base.select_sphere(Vec3(0, mm(50), 0), mm(60), core: 0.2)
+    let base: Mesh = sphere(mm(50));
+    let top: Selection = base.select_sphere(Vec3(0, mm(50), 0), mm(60), core: 0.2);
     base.move(top, Vec3(0, pull, 0)).highlight(top, Color(1, 0.4, 0.06))
 }
 ```

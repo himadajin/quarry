@@ -33,10 +33,10 @@ fn front() -> Reference {
 fn references() -> Reference { front() }
 
 fn main(tip: Float = mm(6)) -> [Mesh] {
-    let head: Mesh = sphere(mm(42)).translate(Vec3(0, mm(81), 0))
-    let pixels: [Vec2] = [Vec2(132, 94), Vec2(110, 120), Vec2(114, 159)]
-    let path: Curve = front().project_curve(head, pixels, [mm(3), mm(5), tip])
-    let lock: Mesh = path.strand([mm(4), mm(12), 0], [mm(2), mm(5), 0])
+    let head: Mesh = sphere(mm(42)).translate(Vec3(0, mm(81), 0));
+    let pixels: [Vec2] = [Vec2(132, 94), Vec2(110, 120), Vec2(114, 159)];
+    let path: Curve = front().project_curve(head, pixels, [mm(3), mm(5), tip]);
+    let lock: Mesh = path.strand([mm(4), mm(12), 0], [mm(2), mm(5), 0]);
     [head, lock.paint(Color(0.1, 0.5, 1))]
 }
 ```

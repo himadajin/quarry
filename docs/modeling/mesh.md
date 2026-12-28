@@ -6,8 +6,8 @@
 
 ```rust
 fn main(angle: Float = deg(30)) -> [Mesh] {
-    let rod: Mesh = cuboid(Vec3(mm(8), mm(60), mm(8)))
-    let offset: Vec3 = Vec3(mm(40), 0, 0)
+    let rod: Mesh = cuboid(Vec3(mm(8), mm(60), mm(8)));
+    let offset: Vec3 = Vec3(mm(40), 0, 0);
     [
         rod.rotate_z(angle).translate(offset).paint(Color(1, 0.5, 0.1)),
         rod.translate(offset).rotate_z(angle).paint(Color(0.1, 0.6, 1)),

@@ -14,8 +14,8 @@ fn smooth_falloff_and_zero_weights_on_split_corners() {
     let mesh = preview(
         r#"
         fn main() -> [Mesh] {
-            let m: Mesh = cube(2)
-            let pick: Selection = m.select_sphere(Vec3(1,1,1), 4)
+            let m: Mesh = cube(2);
+            let pick: Selection = m.select_sphere(Vec3(1,1,1), 4);
             [m, m.move(pick, Vec3(0,0,1))]
         }"#,
     );
@@ -29,7 +29,7 @@ fn smooth_falloff_and_zero_weights_on_split_corners() {
     }
     let fixed = preview(
         "fn main() -> Mesh {
-        let m: Mesh = cube(2)
+        let m: Mesh = cube(2);
         m.move(m.select_ellipsoid(Vec3(1,1,1),Vec3(2,1,1)),Vec3(0,0,0.2))
     }",
     );
@@ -99,10 +99,10 @@ fn selection_algebra_and_precedence() {
     ] {
         let out = preview(&format!(
             "fn main() -> Mesh {{
-            let m: Mesh = cube(2)
-            let all: Selection = m.select_sphere(Vec3(0,0,0),2,core:1)
-            let a: Selection = all * 0.8
-            let b: Selection = all * 0.5
+            let m: Mesh = cube(2);
+            let all: Selection = m.select_sphere(Vec3(0,0,0),2,core:1);
+            let a: Selection = all * 0.8;
+            let b: Selection = all * 0.5;
             m.paint(Color(0,0,0)).highlight({expr},Color(1,0,0))
         }}"
         ));
@@ -117,11 +117,11 @@ fn frozen_weights_reselection_and_sequential_operations() {
     let out = preview(
         "fn pick(m: Mesh) -> Selection { m.select_sphere(Vec3(1,1,1),0.5) }
         fn main() -> [Mesh] {
-            let m: Mesh = cube(2)
-            let corner: Selection = pick(m)
-            let shifted: Mesh = m.translate(Vec3(1,0,0))
-            let a: Mesh = shifted.move(corner, Vec3(1,0,0))
-            let b: Mesh = shifted.move(pick(shifted), Vec3(1,0,0))
+            let m: Mesh = cube(2);
+            let corner: Selection = pick(m);
+            let shifted: Mesh = m.translate(Vec3(1,0,0));
+            let a: Mesh = shifted.move(corner, Vec3(1,0,0));
+            let b: Mesh = shifted.move(pick(shifted), Vec3(1,0,0));
             [a.scale(corner, Vec3(0.5,1,1), pivot:Vec3(1,0,0)), b, m, a]
         }",
     );
@@ -146,10 +146,10 @@ fn independent_sources_never_match_by_count() {
     ] {
         let code = format!(
             "fn main() -> Mesh {{
-            let m: Mesh = sphere(1)
-            let n: Mesh = sphere(1)
-            let a: Selection = m.select_sphere(Vec3(0,0,0),2)
-            let b: Selection = n.select_sphere(Vec3(0,0,0),2)
+            let m: Mesh = sphere(1);
+            let n: Mesh = sphere(1);
+            let a: Selection = m.select_sphere(Vec3(0,0,0),2);
+            let b: Selection = n.select_sphere(Vec3(0,0,0),2);
             {expr}
         }}"
         );
@@ -172,8 +172,8 @@ fn static_and_runtime_diagnostics() {
     ] {
         let code = format!(
             "fn main() -> Mesh {{
-            let m: Mesh=cube(1)
-            let a: Selection=m.select_sphere(Vec3(0,0,0),1)
+            let m: Mesh=cube(1);
+            let a: Selection=m.select_sphere(Vec3(0,0,0),1);
             {expr}
         }}"
         );
@@ -186,7 +186,7 @@ fn static_and_runtime_diagnostics() {
         (r#"select_part("missing")"#, "missing"),
         (r#"select_material("missing")"#, "missing"),
     ] {
-        let code = format!("fn main() -> Mesh {{ let m: Mesh=cube(1) m.inflate(m.{pick},1) }}");
+        let code = format!("fn main() -> Mesh {{ let m: Mesh=cube(1); m.inflate(m.{pick},1) }}");
         assert!(
             compile(&code)
                 .unwrap()
@@ -202,9 +202,9 @@ fn static_and_runtime_diagnostics() {
 fn unreachable_selections_are_lazy() {
     let mesh = preview(
         r#"fn main() -> Mesh {
-        let source: Mesh=load_mesh("absent.glb")
-        let bad: Selection=source.select_sphere(Vec3(0,0,0),-1)
-        let unused: Mesh=source.inflate(bad,1)
+        let source: Mesh=load_mesh("absent.glb");
+        let bad: Selection=source.select_sphere(Vec3(0,0,0),-1);
+        let unused: Mesh=source.inflate(bad,1);
         cube(1)
     }"#,
     );
@@ -293,7 +293,7 @@ fn negative_scale_requires_a_full_selection_and_nonsingular_transform() {
 fn inflate_uses_one_direction_per_edit_point_and_preserves_hard_edges() {
     let mesh = preview(
         "fn main() -> Mesh {
-        let m: Mesh=cube(2)
+        let m: Mesh=cube(2);
         m.inflate(m.select_sphere(Vec3(0,0,0),2,core:1),0.3)
     }",
     );
@@ -305,7 +305,7 @@ fn inflate_uses_one_direction_per_edit_point_and_preserves_hard_edges() {
     }
     let cylinder = preview(
         "fn main() -> Mesh {
-        let m: Mesh=cylinder(1,2)
+        let m: Mesh=cylinder(1,2);
         m.inflate(m.select_sphere(Vec3(0,1,0),1.5),0.1)
     }",
     );
@@ -354,8 +354,8 @@ fn material_boundary_shares_position_and_smooth_normal_but_not_color() {
     );
     let result = compile(
         r#"fn main() -> Mesh {
-        let m: Mesh=load_mesh("two.glb")
-        let a: Selection=m.select_part("surface") * m.select_material("red")
+        let m: Mesh=load_mesh("two.glb");
+        let a: Selection=m.select_part("surface") * m.select_material("red");
         m.move(a,Vec3(0,0,0.25)).highlight(a,Color(1,0,0))
     }"#,
     )

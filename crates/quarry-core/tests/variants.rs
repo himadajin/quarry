@@ -74,8 +74,8 @@ fn typed_arguments_change_dependent_defaults_only_for_the_entry_call() {
 fn moving_inputs_invalidate_cached_rays_and_failures_are_local() {
     let code = r#"
         fn main(x:Float=0, z:Float=0, u:Float=0, s:Float=0.001, offset:Float=0) -> Mesh {
-            let r:Reference = orthographic(image("a.png"), Vec3(0,0,-1), Vec2(0,0), s)
-            let m:Mesh = cube(0.1).translate(Vec3(x,0,z))
+            let r:Reference = orthographic(image("a.png"), Vec3(0,0,-1), Vec2(0,0), s);
+            let m:Mesh = cube(0.1).translate(Vec3(x,0,z));
             r.project_curve(m,[Vec2(0,-10),Vec2(u,0)], [0,offset]).strand([mm(5),0],[mm(3),0])
         }
     "#;
@@ -108,9 +108,9 @@ fn moving_inputs_invalidate_cached_rays_and_failures_are_local() {
 fn imports_are_frozen_and_measured_endpoints_follow_final_geometry() {
     let source = r#"
         fn main(lift: Float = 0) -> [Mesh] {
-            let p: Curve = curve([Vec3(0,0,0),Vec3(0,1,0)])
-            let m: Mesh = p.strand([0.1,0.1], [0.05,0.05])
-            let s: Selection = m.select_sphere(Vec3(0,1,0),0.2,core:1)
+            let p: Curve = curve([Vec3(0,0,0),Vec3(0,1,0)]);
+            let m: Mesh = p.strand([0.1,0.1], [0.05,0.05]);
+            let s: Selection = m.select_sphere(Vec3(0,1,0),0.2,core:1);
             [load_mesh("base.glb"), m.move(s,Vec3(0,lift,0)).translate(Vec3(1,0,2))]
         }
     "#;

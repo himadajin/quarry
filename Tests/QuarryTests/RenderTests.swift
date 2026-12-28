@@ -14,8 +14,8 @@ final class RenderTests: XCTestCase {
     let renderer = try Renderer()
     let program = """
       fn main() -> [Mesh] {
-          let front: Mesh = cube(1).paint(Color(1,0,0)).translate(Vec3(0,0,1))
-          let back: Mesh = cube(1).paint(Color(0,0,1)).translate(Vec3(0,0,-1))
+          let front: Mesh = cube(1).paint(Color(1,0,0)).translate(Vec3(0,0,1));
+          let back: Mesh = cube(1).paint(Color(0,0,1)).translate(Vec3(0,0,-1));
           [front, back]
       }
       """

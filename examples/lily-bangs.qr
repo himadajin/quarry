@@ -28,13 +28,13 @@ fn center(dome: Mesh, tipDepth: Float) -> Mesh {
     let points: [Vec2] = [
         Vec2(543, 118), Vec2(544, 131), Vec2(546, 151), Vec2(545, 180),
         Vec2(543, 205), Vec2(542, 225), Vec2(541, 238), Vec2(541, 249),
-    ]
+    ];
     // Distribute a tip edit across the last bend, keeping the upper lock fixed.
-    let bend: Float = tipDepth + mm(20)
+    let bend: Float = tipDepth + mm(20);
     let path: Curve = front().project_curve(dome, points, [
         -mm(4), -mm(1), -mm(4), -mm(4), -mm(4),
         -mm(7) + bend * 0.18, -mm(12) + bend * 0.53, tipDepth,
-    ])
+    ]);
     path.strand(
         widths:      [0, mm(28), mm(55), mm(65), mm(63), mm(49), mm(26), 0],
         thicknesses: [0, mm(9),  mm(15), mm(17), mm(16), mm(13), mm(7),  0],
@@ -46,7 +46,7 @@ fn flick(dome: Mesh) -> Mesh {
     let path: Curve = front().project_curve(dome,
         [Vec2(544, 121), Vec2(554, 143), Vec2(561, 171), Vec2(563, 202),
          Vec2(560, 224), Vec2(550, 244)],
-        [-mm(5), -mm(6), -mm(8), -mm(9), -mm(12), -mm(17)])
+        [-mm(5), -mm(6), -mm(8), -mm(9), -mm(12), -mm(17)]);
     path.strand(
         widths:      [0, mm(21), mm(26), mm(19), mm(11), 0],
         thicknesses: [0, mm(8),  mm(10), mm(10), mm(6),  0],
@@ -55,11 +55,11 @@ fn flick(dome: Mesh) -> Mesh {
 
 // The top lock crosses the center and opens into a separate, fine tip.
 fn sweep(dome: Mesh, lift: Float) -> Mesh {
-    let bend: Float = lift + mm(3)
+    let bend: Float = lift + mm(3);
     let path: Curve = front().project_curve(dome,
         [Vec2(543, 125), Vec2(541, 138), Vec2(539, 156), Vec2(536, 182),
          Vec2(532, 208), Vec2(524, 230)],
-        [mm(5), mm(7), mm(5), mm(5), mm(5) + bend * 0.42, lift])
+        [mm(5), mm(7), mm(5), mm(5), mm(5) + bend * 0.42, lift]);
     path.strand(
         widths:      [0, mm(17), mm(30), mm(32), mm(19), 0],
         thicknesses: [0, mm(6),  mm(8),  mm(7),  mm(4),  0],
@@ -68,11 +68,11 @@ fn sweep(dome: Mesh, lift: Float) -> Mesh {
 
 // A slim ridge over the part, free of the lower lock near the eye.
 fn wisp(dome: Mesh, lift: Float) -> Mesh {
-    let bend: Float = lift + mm(3)
+    let bend: Float = lift + mm(3);
     let path: Curve = front().project_curve(dome,
         [Vec2(543, 128), Vec2(545, 148), Vec2(546, 170), Vec2(543, 196),
          Vec2(535, 217), Vec2(522, 234)],
-        [mm(4), mm(9), mm(10), mm(10), mm(8) + bend * 0.48, lift + mm(4)])
+        [mm(4), mm(9), mm(10), mm(10), mm(8) + bend * 0.48, lift + mm(4)]);
     path.strand(
         widths:      [0, mm(4), mm(4.5), mm(4.5), mm(3), 0],
         thicknesses: [0, mm(2), mm(2.8), mm(3),   mm(2), 0],
@@ -83,7 +83,7 @@ fn leftWing(dome: Mesh) -> Mesh {
     let path: Curve = front().project_curve(dome,
         [Vec2(544, 117), Vec2(538, 124), Vec2(525, 132), Vec2(511, 153), Vec2(498, 180),
          Vec2(491, 210), Vec2(485, 242)],
-        [mm(1), mm(9), mm(9), mm(1), -mm(3), -mm(8), -mm(18)])
+        [mm(1), mm(9), mm(9), mm(1), -mm(3), -mm(8), -mm(18)]);
     path.strand(
         widths:      [0, mm(23), mm(34), mm(49), mm(49), mm(41), 0],
         thicknesses: [0, mm(9),  mm(12), mm(15), mm(15), mm(11), 0],
@@ -94,7 +94,7 @@ fn leftBrow(dome: Mesh, openingPX: Float) -> Mesh {
     let path: Curve = front().project_curve(dome,
         [Vec2(541, 128), Vec2(528, 146), Vec2(515, 171),
          Vec2(507 - openingPX, 200), Vec2(504 - openingPX, 222), Vec2(504 - openingPX, 235)],
-        [mm(4), mm(10), mm(8), mm(4), -mm(4), -mm(13)])
+        [mm(4), mm(10), mm(8), mm(4), -mm(4), -mm(13)]);
     path.strand(
         widths:      [0, mm(23), mm(27), mm(18), mm(10), 0],
         thicknesses: [0, mm(7),  mm(10), mm(9),  mm(5),  0],
@@ -105,7 +105,7 @@ fn rightWing(dome: Mesh) -> Mesh {
     let path: Curve = front().project_curve(dome,
         [Vec2(543, 117), Vec2(549, 124), Vec2(563, 133), Vec2(578, 155), Vec2(589, 180),
          Vec2(598, 211), Vec2(601, 242)],
-        [mm(1), mm(9), mm(9), mm(1), -mm(3), -mm(8), -mm(19)])
+        [mm(1), mm(9), mm(9), mm(1), -mm(3), -mm(8), -mm(19)]);
     path.strand(
         widths:      [0, mm(23), mm(35), mm(50), mm(49), mm(37), 0],
         thicknesses: [0, mm(9),  mm(12), mm(15), mm(15), mm(11), 0],
@@ -116,7 +116,7 @@ fn rightBrow(dome: Mesh, openingPX: Float) -> Mesh {
     let path: Curve = front().project_curve(dome,
         [Vec2(546, 127), Vec2(559, 144), Vec2(570, 164),
          Vec2(581 + openingPX, 192), Vec2(586 + openingPX, 215), Vec2(590 + openingPX, 235)],
-        [mm(4), mm(10), mm(8), mm(4), -mm(4), -mm(12)])
+        [mm(4), mm(10), mm(8), mm(4), -mm(4), -mm(12)]);
     path.strand(
         widths:      [0, mm(25), mm(28), mm(22), mm(12), 0],
         thicknesses: [0, mm(7),  mm(10), mm(9),  mm(5),  0],
@@ -132,9 +132,9 @@ fn temple(dome: Mesh, side: Float) -> Mesh {
         sidePoint(side, 3, 120), sidePoint(side, 30, 130), sidePoint(side, 52, 152),
         sidePoint(side, 67, 184), sidePoint(side, 74, 218), sidePoint(side, 74, 243),
         sidePoint(side, 66, 265), sidePoint(side, 50, 280),
-    ]
+    ];
     let path: Curve = front().project_curve(dome, points,
-        [-mm(6), -mm(4), -mm(3), -mm(7), -mm(15), -mm(20), -mm(33), -mm(43)])
+        [-mm(6), -mm(4), -mm(3), -mm(7), -mm(15), -mm(20), -mm(33), -mm(43)]);
     path.strand(
         widths:      [0, mm(30), mm(44), mm(40), mm(33), mm(24), mm(13), 0],
         thicknesses: [0, mm(10), mm(14), mm(15), mm(14), mm(10), mm(6),  0],
@@ -147,9 +147,9 @@ fn curl(dome: Mesh, side: Float, tuck: Float) -> Mesh {
         sidePoint(side, 9, 124), sidePoint(side, 32, 136), sidePoint(side, 51, 161),
         sidePoint(side, 60, 194), sidePoint(side, 64, 224), sidePoint(side, 63, 245),
         sidePoint(side, 56, 262), sidePoint(side, 42, 275),
-    ]
+    ];
     let path: Curve = front().project_curve(dome, points,
-        [-mm(5), -mm(1), -mm(3), -mm(10), -mm(16), -mm(20), -mm(24) + (tuck + mm(25)) * 0.5, tuck])
+        [-mm(5), -mm(1), -mm(3), -mm(10), -mm(16), -mm(20), -mm(24) + (tuck + mm(25)) * 0.5, tuck]);
     path.strand(
         widths:      [0, mm(24), mm(30), mm(32), mm(29), mm(21), mm(12), 0],
         thicknesses: [0, mm(8),  mm(10), mm(11), mm(9),  mm(7),  mm(5),  0],
@@ -168,7 +168,7 @@ fn part(side: Float) -> Mesh {
         Vec3(mm(90) * side, mm(1520), mm(50)),
         Vec3(mm(99) * side, mm(1484), mm(46)),
         Vec3(mm(99) * side, mm(1443), mm(38)),
-    ], normal: Vec3(0, 1, 0.42))
+    ], normal: Vec3(0, 1, 0.42));
     crest.strand(
         widths:      [0, mm(34), mm(47), mm(55), mm(54), mm(42), mm(23), 0],
         thicknesses: [0, mm(8),  mm(12), mm(14), mm(15), mm(15), mm(9), 0],
@@ -179,10 +179,10 @@ fn part(side: Float) -> Mesh {
 // Keep turn at zero for reference alignment. It rotates the whole assembly.
 fn main(tipDepth: Float = -mm(20), lift: Float = -mm(3),
         openingPX: Float = 0, tuck: Float = -mm(25), turn: Float = 0) -> [Mesh] {
-    let dome: Mesh = shell()
-    let silver: Color = Color(0.86, 0.84, 0.85)
-    let pearl: Color = Color(0.90, 0.88, 0.88)
-    let shade: Color = Color(0.83, 0.81, 0.84)
+    let dome: Mesh = shell();
+    let silver: Color = Color(0.86, 0.84, 0.85);
+    let pearl: Color = Color(0.90, 0.88, 0.88);
+    let shade: Color = Color(0.83, 0.81, 0.84);
     [
         load_mesh("../local/lily-bangs-base.glb").rotate_y(turn),
         temple(dome, -1).paint(silver).rotate_y(turn),

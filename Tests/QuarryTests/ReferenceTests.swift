@@ -9,7 +9,7 @@ import simd
 
 private let calibrated = """
   fn references() -> [Reference] {
-      let pic: Image = image("案 1.png")
+      let pic: Image = image("案 1.png");
       [
           pic.orthographic(Vec3(0,0,-1), Vec2(2,3.5), mm(50), name:"front"),
           orthographic_height(pic,Vec3(-1,0,0),Vec2(3,3.5),0.5,mm(150),name:"left"),

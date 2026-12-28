@@ -5,6 +5,51 @@ fn preview(source: &str) -> RenderMesh {
 }
 
 #[test]
+fn statements_end_in_semicolons_and_only_the_tail_returns_a_value() {
+    let mesh = preview(
+        r#"fn neg(x: Float) -> Float {
+            let value: Float = x;
+            -value
+        }
+        fn main() -> Mesh {
+            1 + 2;
+            let a: Float = 7
+                - 4;
+            load_mesh("unused.glb");
+            let b: Float = neg(a);
+            cube(2).translate(Vec3(b, 0, 0))
+        }"#,
+    );
+    assert_eq!(mesh.vertices[0].position[0], -4.0);
+    let err = compile("fn main() -> Mesh { 1 / 0; cube(2) }")
+        .unwrap()
+        .evaluate()
+        .unwrap_err();
+    assert!(err.message.contains("division by zero"));
+    let err = compile("fn main() -> Mesh { missing; cube(2) }").unwrap_err();
+    assert!(err.message.contains("unknown binding"));
+}
+
+#[test]
+fn newlines_never_end_statements_or_supply_a_return_value() {
+    for (body, expected) in [
+        ("let a: Int = 1\ncube(a)", "expected ';'"),
+        ("let a: Int = 1 let b: Int = a; cube(b)", "expected ';'"),
+        ("let a: Int = 1\n-a", "expected ';'"),
+        ("cube(1)\ncube(2)", "expected ';'"),
+        ("cube(1) let a: Int = 1; cube(a)", "expected ';'"),
+        ("cube(1);", "remove ';'"),
+        ("let a: Int = 1;", "final expression"),
+        ("", "final expression"),
+        ("; cube(1)", "expected an expression"),
+        ("cube(1);; cube(2)", "expected an expression"),
+    ] {
+        let err = compile(&format!("fn main() -> Mesh {{ {body} }}")).unwrap_err();
+        assert!(err.message.contains(expected), "{body}: {err}");
+    }
+}
+
+#[test]
 fn cube_example_is_100_mm_centered_with_flat_normals() {
     let m = preview(include_str!("../../../examples/cube.qr"));
     assert_eq!(m.vertices.len(), 24);
@@ -20,7 +65,7 @@ fn dimensions_follow_typed_defaults_and_operator_precedence() {
     let code = "
         fn main(a: Float=cm(10), b: Float=a * (1 / 2)) -> Mesh {
             // 3 * 2 + 4 = 10
-            let n: Int = 4 + 3 * 2
+            let n: Int = 4 + 3 * 2;
             cuboid(Vec3(a, b, mm(n)))
         }";
     let m = preview(code);
@@ -31,8 +76,8 @@ fn dimensions_follow_typed_defaults_and_operator_precedence() {
 fn reuse_is_immutable_and_named_arguments_bind_in_callee_scope() {
     let code = "
         fn main() -> [Mesh] {
-            let base: Mesh = cube(1)
-            let d: Float = 20
+            let base: Mesh = cube(1);
+            let d: Float = 20;
             [base, base.offset(tint: Color(1,0,0), d: 2), offset(base)]
         }
         fn offset(m: Mesh, d: Float=3, tint: Color=Color(0,1,0)) -> Mesh {
@@ -82,7 +127,7 @@ fn winding_and_unit_normals_match_on_every_triangle() {
 fn errors_have_locations_even_in_unused_functions() {
     for (code, expected) in [
         (
-            "fn main() -> Mesh {\n  let x = cube(1)\n  x\n}",
+            "fn main() -> Mesh {\n  let x = cube(1);\n  x\n}",
             "2:9: missing type annotation",
         ),
         (
@@ -113,7 +158,7 @@ fn rejects_ambiguous_or_incomplete_input() {
         "fn main() -> Mesh { cube(radius: 1) }",
         "fn main() -> Mesh { cube(1.1.1) }",
         "fn main() -> Mesh { cube(1) + cube(1) }",
-        "fn main() -> Mesh { let a: Int = 1 let a: Int = 2 cube(a) }",
+        "fn main() -> Mesh { let a: Int = 1; let a: Int = 2; cube(a) }",
         "fn main() -> Mesh {cube(1).rotate_y(Vec3(1, 2, 3))}",
         "fn main() -> Mesh { cube(",
         "fn main() -> [Mesh] { [cube(1), 1] }",
@@ -124,7 +169,7 @@ fn rejects_ambiguous_or_incomplete_input() {
 
 #[test]
 fn evaluates_only_requested_geometry_and_reports_runtime_failures() {
-    preview("fn main() -> Mesh {let unused: Mesh=cube(-1) cube(1)}");
+    preview("fn main() -> Mesh {let unused: Mesh=cube(-1); cube(1)}");
     for (code, message) in [
         ("fn main() -> Mesh {cube(-1)}", "positive"),
         ("fn main() -> Mesh {cube(1/0)}", "division by zero"),
@@ -148,7 +193,7 @@ fn suggests_the_required_annotation_from_the_actual_rhs() {
         ("1/2", "Float"),
     ] {
         let e = compile(&format!(
-            "fn main() -> Mesh {{ let shape = {rhs} cube(1) }}"
+            "fn main() -> Mesh {{ let shape = {rhs}; cube(1) }}"
         ))
         .unwrap_err();
         assert!(e.message.contains(&format!("let shape: {ty}")));
@@ -182,9 +227,9 @@ fn unfinished_edits_and_excessive_nesting_are_diagnostics() {
 #[test]
 fn asset_is_lazy_shared_and_transformable() {
     let source = r#"fn main() -> [Mesh] {
-        let unused: Mesh = load_mesh("missing.glb")
-        let name: String = "素体.glb"
-        let base: Mesh = load_mesh(name)
+        let unused: Mesh = load_mesh("missing.glb");
+        let name: String = "素体.glb";
+        let base: Mesh = load_mesh(name);
         [base, load_mesh(name).translate(Vec3(2, 0, 0)).paint(Color(1, 0, 0))]
     }"#;
     let mut reads = 0;
