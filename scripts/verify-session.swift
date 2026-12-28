@@ -34,6 +34,7 @@ struct Result: Decodable {
   let session: UUID
   let revision: Int
   let displayedRevision: Int
+  let grid: Bool?
   let image: String?
   let error: String?
   let frameMM: [Float]?
@@ -54,7 +55,16 @@ struct Comparison: Decodable {
   let directory: String
   let manifest: String
   let comparison: String?
+  let views: [View]
   let candidates: [Candidate]
+  struct View: Decodable, Equatable {
+    let camera: String
+    let reference: String?
+    let width, height: Int
+    let targetMM: [Float]
+    let distanceMM, yaw, pitch: Float
+    let orthographic, grid: Bool
+  }
   struct Candidate: Decodable {
     let value: Double
     let images: [Image]
@@ -63,12 +73,74 @@ struct Comparison: Decodable {
   }
   struct Image: Decodable {
     let view, image: String
-    let strandEndPX: [Float]
+    let strandEndPX: [Float]?
   }
   func bytes(_ candidate: Int, _ view: Int) throws -> Data {
     let name = candidates[candidate].images[view].image
     return try Data(contentsOf: URL(fileURLWithPath: directory).appendingPathComponent(name))
   }
+}
+
+func verifyCaptureOptions(file: URL, dir: URL, image: URL) throws {
+  func angles(_ names: String, live: Bool = false, options: [String] = []) throws -> Comparison {
+    let args =
+      [
+        "variants", file.path, "--param", "tipDepth", "--values", "0", "--camera", names,
+        "--output", dir.path,
+      ] + (live ? [] : ["--standalone"]) + options
+    let report = try JSONDecoder().decode(Comparison.self, from: run(args))
+    guard (report.session != nil) == live,
+      report.views.count == names.split(separator: ",").count,
+      report.candidates.first?.images.count == report.views.count
+    else { throw Failure("Missing or unexpected views for \(names)") }
+    return report
+  }
+  let single = try angles("front")
+  let mixed = try angles("front,current")
+  let reversed = try angles("current,front")
+  guard single.views[0] == mixed.views[0], single.views[0] == reversed.views[1],
+    mixed.views[1] == reversed.views[0], mixed.views[0].reference == nil,
+    mixed.views[1].reference == "front",
+    try single.bytes(0, 0) == mixed.bytes(0, 0),
+    try single.bytes(0, 0) == reversed.bytes(0, 1),
+    try mixed.bytes(0, 1) == reversed.bytes(0, 0)
+  else { throw Failure("Adding or reordering views changed framing") }
+
+  let frame = ["--frame-mm", "0,0,0,220", "--width", "320", "--height", "240"]
+  let top = try angles("top", options: frame)
+  let live = try angles("top", live: true, options: frame)
+  let grid = try angles("top", options: frame + ["--grid", "on"])
+  let liveGrid = try angles("top", live: true, options: frame + ["--grid", "on"])
+  guard top.views == live.views, !top.views[0].grid, grid.views[0].grid,
+    grid.views == liveGrid.views, try top.bytes(0, 0) == live.bytes(0, 0),
+    try grid.bytes(0, 0) == liveGrid.bytes(0, 0), try top.bytes(0, 0) != grid.bytes(0, 0)
+  else { throw Failure("Grid differs between live and standalone top views") }
+
+  let aliases = dir.appendingPathComponent("aliases")
+  try FileManager.default.createDirectory(at: aliases, withIntermediateDirectories: false)
+  let link = aliases.appendingPathComponent("link.qr")
+  try FileManager.default.createSymbolicLink(at: link, withDestinationURL: file)
+  try Data(contentsOf: image).write(to: aliases.appendingPathComponent("guide.png"))
+  let output = aliases.appendingPathComponent("render.png")
+  _ = try run(["render", link.path, "--output", output.path])
+  guard try Data(contentsOf: output) == mixed.bytes(0, 1) else {
+    throw Failure("Symlink changed the relative asset directory")
+  }
+  _ = try run(
+    ["look", link.path, "--camera", "top", "--grid", "off", "--output", output.path] + frame)
+  guard try Data(contentsOf: output) == top.bytes(0, 0) else {
+    throw Failure("look and variants disagree about the same fixed view")
+  }
+  _ = try run(
+    ["render", link.path, "--camera", "top", "--grid", "on", "--output", output.path] + frame)
+  guard try Data(contentsOf: output) == grid.bytes(0, 0) else {
+    throw Failure("render and variants disagree about the same grid")
+  }
+  let current = try run(["look", link.path, "--output", output.path])
+  guard try JSONDecoder().decode(Result.self, from: current).grid == true else {
+    throw Failure("Capturing a preset changed the viewport grid")
+  }
+  print("Verified independent views, fixed grids and relative assets through a symlink")
 }
 
 func verify() throws {
@@ -311,7 +383,7 @@ func verify() throws {
   for (i, row) in result.candidates.enumerated() {
     guard row.error == nil, row.images.map(\.view) == ["front", "left"],
       row.images[0].strandEndPX == [160, 160],
-      abs(row.images[1].strandEndPX[0] - Float(172 - 12 * i)) < 0.001
+      let tipX = row.images[1].strandEndPX?.first, abs(tipX - Float(172 - 12 * i)) < 0.001
     else { throw Failure("Wrong strand endpoint in candidate \(i)") }
     for j in 0...1 {
       guard let source = try CGImageSourceCreateWithData(result.bytes(i, j) as CFData, nil),
@@ -364,6 +436,7 @@ func verify() throws {
   try look(24, expectedChannel: 0, reference: "left", opacity: 0)
   guard try Data(contentsOf: image) == side else { throw Failure("Wrong default after comparison") }
   print("r22–24: variants, fixed views, diagnostics and unchanged source/display verified")
+  try verifyCaptureOptions(file: file, dir: dir, image: image)
 }
 
 do { try verify() } catch {

@@ -47,13 +47,20 @@ mkdir -p output
 | `--reference NAME` | 同上 | `references()` にある画像と固定視点を使う。現在のパンとズームをリセットして撮影 |
 | `--opacity N` | 同上 | 参考画像の濃度。0〜1。通常の重ね合わせは 0.45。0 でモデル単体 |
 | `--contour` | 同上 | 参考画像にモデルの輪郭を重ねる。濃度指定がなければ 1 |
-| `--camera ANGLE` | `look`、`variants` | `current` は現在の向き。`front`、`right`、`top` は +Z、+X、+Y 側から正投影 |
+| `--camera ANGLE` | `render`、`look`、`variants` | `current` は現在の向き。`front`、`right`、`top` は +Z、+X、+Y 側から正投影 |
+| `--grid on`、`--grid off` | `render`、`look`、`variants` | 床のグリッドを表示・非表示にする。`look` と `variants` の JSON の `grid` で確認可能 |
 | `--width N`、`--height N` | `render`、`look`、`variants` | ピクセル単位。各辺 1〜8192、1 枚 16,777,216 画素まで |
 | `--output PATH` | `render`、`look`、`variants` | 単一画像は PNG ファイル、候補比較は保存先の親ディレクトリ |
 
 参考画像の向きは [Reference](modeling/reference.md) が決めます。同じ視点に別方向の `--camera` は指定できません。`--opacity` と `--contour` には有効な参考画像が必要です。`--frame-mm` があれば画像全体の代わりに指定範囲を写します。参考画像がない `view` と `render` で範囲を指定した場合は正面になります。
 
-`render` は参考画像があれば先頭の画像、なければモデル全体を表示します。画像なしの単独撮影の既定サイズは 1024 × 768 px です。`--reference` を指定すると原寸を基準にします。幅か高さの一方だけを指定したとき、固定画像は元画像、通常の `look` は表示領域の縦横比を保ちます。
+単独撮影の `current` は、参考画像があれば先頭の画像、なければモデル全体を表示します。`front`、`right`、`top` はモデルを基準にします。同じ比較に含めたほかの視点は画角に影響しません。画像なしの単独撮影の既定サイズは 1024 × 768 px です。`--reference` を指定すると原寸を基準にします。幅か高さの一方だけを指定したとき、固定画像は元画像、通常の `look` は表示領域の縦横比を保ちます。
+
+グリッドの既定値は、セッションで参考画像名を指定せず `current` を撮影するときだけウィンドウの設定を引き継ぎ、ほかは非表示です。セッションの `front`、`right`、`top` は表示中の中心と倍率を引き継ぎます。単独撮影と揃えるには、方向、範囲、画像サイズを固定します。
+
+```sh
+.build/release/quarry render examples/cube.qr --camera top --frame-mm 0,0,0,220 --width 512 --height 512 --grid off --output top.png
+```
 
 ## 複数案を比較する
 

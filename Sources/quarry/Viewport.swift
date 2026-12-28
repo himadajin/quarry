@@ -128,7 +128,8 @@ import QuarryMetal
   func captureScene() throws -> CaptureScene {
     guard let model else { throw Diagnostic("No model loaded") }
     return CaptureScene(
-      renderer: renderer, model: model, camera: camera, plates: plates, current: currentOverlay,
+      renderer: renderer, model: model, viewportCamera: camera, plates: plates,
+      current: currentOverlay,
       width: Int(drawableSize.width), height: Int(drawableSize.height), grid: showGrid)
   }
 
@@ -141,6 +142,7 @@ import QuarryMetal
       try Renderer.savePNG(image, to: url)
     }.value
     response.camera = view.settings.camera
+    response.grid = view.settings.grid
     response.frameMM = view.settings.frameMM
     response.reference = view.settings.reference
     response.opacity = view.settings.opacity

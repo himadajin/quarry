@@ -35,6 +35,9 @@ extension Quarry {
       try printJSON(response)
       throw Diagnostic(response.error ?? "No image for the requested revision")
     }
+    if let grid = request.grid, grid != response.grid {
+      throw Diagnostic("Viewer did not apply the requested grid setting.")
+    }
     if request.frameMM != response.frameMM {
       throw Diagnostic(
         "Viewer does not support --frame-mm. Reopen the file with the current build.")

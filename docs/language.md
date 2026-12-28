@@ -45,7 +45,7 @@ fn offset(x: Float, adjustment: Float) -> Float {
 | `main`（必須） | `Mesh`、`[Mesh]`、`Curve`、`[Curve]` | 描画する形状。空配列は評価エラー。曲線は直径 1 mm の線で表示 |
 | `references()`（任意、引数なし） | `Reference`、`[Reference]` | ビューワーに公開する[参考画像](modeling/reference.md)。配列の順に表示 |
 
-ソースは単一ファイルで完結します。GLB と画像への相対パスは、そのソースのディレクトリを基準に解決します。
+ソースは単一ファイルで完結します。GLB と画像への相対パスは、ソースのシンボリックリンクを解決した実体のディレクトリを基準にします。
 
 ## 型とリテラル
 

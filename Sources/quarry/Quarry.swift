@@ -9,9 +9,9 @@ enum Quarry {
       quarry view FILE.{qr,glb} [--reference NAME] [--opacity 0...1] [--contour] [--frame-mm X,Y,Z,HEIGHT]
       quarry check FILE.{qr,glb}
       quarry sessions
-      quarry variants [FILE.qr] --param NAME --values V1,V2,... [--reference NAME,... | --camera ANGLE,...] [--opacity 0...1] [--contour] [--frame-mm X,Y,Z,HEIGHT] [--width N] [--height N] [--output DIR] [--standalone]
-      quarry look [FILE.{qr,glb}] [--reference NAME] [--opacity 0...1] [--contour] [--frame-mm X,Y,Z,HEIGHT] [--camera current|front|right|top] [--width N] [--height N] [--output FILE.png]
-      quarry render FILE.{qr,glb} --output FILE.png [--reference NAME] [--opacity 0...1] [--contour] [--frame-mm X,Y,Z,HEIGHT] [--width N] [--height N]
+      quarry variants [FILE.qr] --param NAME --values V1,V2,... [--reference NAME,... | --camera ANGLE,...] [--opacity 0...1] [--contour] [--frame-mm X,Y,Z,HEIGHT] [--grid on|off] [--width N] [--height N] [--output DIR] [--standalone]
+      quarry look [FILE.{qr,glb}] [--reference NAME] [--opacity 0...1] [--contour] [--frame-mm X,Y,Z,HEIGHT] [--camera current|front|right|top] [--grid on|off] [--width N] [--height N] [--output FILE.png]
+      quarry render FILE.{qr,glb} --output FILE.png [--reference NAME] [--opacity 0...1] [--contour] [--frame-mm X,Y,Z,HEIGHT] [--camera current|front|right|top] [--grid on|off] [--width N] [--height N]
     """
 
   @MainActor static func main() async {
@@ -46,7 +46,7 @@ enum Quarry {
       return
     }
     guard args.count >= 2 else { throw Diagnostic(usage) }
-    let file = URL(fileURLWithPath: args[1]).standardizedFileURL
+    let file = URL(fileURLWithPath: args[1]).standardizedFileURL.resolvingSymlinksInPath()
     func read() throws -> Data {
       do { return try Data(contentsOf: file) } catch {
         throw Diagnostic(error.localizedDescription)

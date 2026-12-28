@@ -23,7 +23,10 @@ extension Quarry {
           throw Diagnostic("Expected --opacity in 0...1")
         }
         request.opacity = amount
-      case "--camera" where command == "look":
+      case "--grid" where command != "view":
+        guard value == "on" || value == "off" else { throw Diagnostic("Expected --grid on or off") }
+        request.grid = value == "on"
+      case "--camera" where command != "view":
         guard let angle = ViewAngle(rawValue: value) else { throw Diagnostic(usage) }
         request.camera = angle
       case "--output" where command != "view":

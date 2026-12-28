@@ -37,6 +37,7 @@ public struct DetailFrame: Codable, Sendable, Equatable {
 public struct LookRequest: Codable, Sendable {
   public var file: String
   public var camera: ViewAngle = .current
+  public var grid: Bool?
   public var width: Int?
   public var height: Int?
   public var frameMM: DetailFrame?
@@ -65,6 +66,7 @@ public struct LookResponse: Codable, Sendable {
   public var revision: Int?
   public var displayedRevision: Int?
   public var camera: ViewAngle?
+  public var grid: Bool?
   public var width: Int?
   public var height: Int?
   public var frameMM: DetailFrame?

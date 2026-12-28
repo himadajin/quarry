@@ -46,7 +46,7 @@ extension Quarry {
         }
       case "--output" where output == nil:
         output = URL(fileURLWithPath: value, isDirectory: true).standardizedFileURL
-      case "--frame-mm", "--width", "--height", "--opacity":
+      case "--frame-mm", "--width", "--height", "--opacity", "--grid":
         common += [String(name), value]
       default: throw Diagnostic("Unexpected or duplicate variants option '\(name)'")
       }
