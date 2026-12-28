@@ -119,7 +119,7 @@ extension CaptureScene {
             try await writes.next()
             pending -= 1
           }
-          let image = try autoreleasepool { try view.image(mesh, renderer: renderer) }
+          let image = try await view.image(mesh, renderer: renderer)
           sheet.draw(image, at: index, view: angle, end: tip)
           let output = directory.appendingPathComponent(name)
           writes.addTask { try Renderer.savePNG(image, to: output) }

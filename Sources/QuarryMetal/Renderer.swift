@@ -68,6 +68,7 @@ public struct DrawMesh {
   public let format: MTLPixelFormat = .bgra8Unorm_srgb
   public let depthFormat: MTLPixelFormat = .depth32Float
   private let queue: MTLCommandQueue
+  let captures = CaptureQueue()
   private let surface, background, shadow, reference: MTLRenderPipelineState
   private let silhouette, contour: MTLRenderPipelineState
   private var mask: MTLTexture?

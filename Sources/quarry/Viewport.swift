@@ -136,7 +136,7 @@ import QuarryMetal
   func capture(_ request: LookRequest, response: inout LookResponse) async throws {
     guard let mesh else { throw Diagnostic("No model loaded") }
     let view = try captureScene().prepare(request)
-    let image = try view.image(mesh, renderer: renderer)
+    let image = try await view.image(mesh, renderer: renderer)
     let url = try Session.captureURL()
     try await Task.detached(priority: .userInitiated) {
       try Renderer.savePNG(image, to: url)

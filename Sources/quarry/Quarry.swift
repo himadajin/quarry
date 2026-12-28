@@ -20,7 +20,7 @@ enum Quarry {
       if args.first == "variants" {
         try await variants(args.dropFirst())
       } else {
-        try run(args)
+        try await run(args)
       }
     } catch {
       FileHandle.standardError.write(Data("\(error)\n".utf8))
@@ -28,7 +28,7 @@ enum Quarry {
     }
   }
 
-  @MainActor static func run(_ args: [String]) throws {
+  @MainActor static func run(_ args: [String]) async throws {
     if args.isEmpty && Bundle.main.bundleURL.pathExtension == "app" {
       try Viewer.run(file: nil)
       return
@@ -79,7 +79,7 @@ enum Quarry {
         let view = try scene.prepare(request)
         let (width, height) = (view.settings.width, view.settings.height)
         let mesh = try DrawMesh(model: model, device: scene.renderer.device)
-        let image = try view.image(mesh, renderer: scene.renderer)
+        let image = try await view.image(mesh, renderer: scene.renderer)
         try Renderer.savePNG(image, to: output)
         print("\(output.path)  \(width)×\(height)  \(model.triangleCount) triangles")
       default: throw Diagnostic(usage)

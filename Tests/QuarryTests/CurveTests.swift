@@ -84,18 +84,18 @@ final class CurveTests: XCTestCase {
     let file = root.appendingPathComponent("examples/curve.qr")
     let source = try String(contentsOf: file, encoding: .utf8)
     let renderer = try Renderer()
-    func capture(_ code: String) throws -> [UInt8] {
+    func capture(_ code: String) async throws -> [UInt8] {
       let model = try Model(Data(code.utf8))
       let mesh = try DrawMesh(model: model, device: renderer.device)
       var camera = Camera()
       camera.frame(mesh.bounds, aspect: 1, padding: 1.08)
-      let image = try renderer.capture(mesh, camera: camera, width: 512, height: 512)
+      let image = try await renderer.capture(mesh, camera: camera, width: 512, height: 512)
       return Array(try XCTUnwrap(image.dataProvider?.data) as Data)
     }
     // The camera moves ten times farther away. Clip-space w changes but
     // projected shape and interpolation over the strand should be unchanged.
-    let small = try capture(source)
-    let large = try capture(source.replacingOccurrences(of: "mm(", with: "cm("))
+    let small = try await capture(source)
+    let large = try await capture(source.replacingOccurrences(of: "mm(", with: "cm("))
     var pixels = 0
     var error = 0
     for i in stride(from: 0, to: small.count, by: 4) where small[i] > 110 && large[i] > 110 {
@@ -150,9 +150,9 @@ final class CurveTests: XCTestCase {
         XCTAssertEqual(measured.x, pixel.x, accuracy: 0.005)
         XCTAssertEqual(measured.y, pixel.y, accuracy: 0.005)
         let expected = map.screen(at: pixel)
-        let image = try renderer.capture(mesh, camera: camera, width: n, height: n)
+        let image = try await renderer.capture(mesh, camera: camera, width: n, height: n)
         let bytes = try XCTUnwrap(image.dataProvider?.data) as Data
-        let single = try renderer.capture(control, camera: camera, width: n, height: n)
+        let single = try await renderer.capture(control, camera: camera, width: n, height: n)
         XCTAssertEqual(bytes, try XCTUnwrap(single.dataProvider?.data) as Data)
         // The light strand is the only bright object. Allow for partial
         // coverage at its sharp end, which can be narrower than a pixel.

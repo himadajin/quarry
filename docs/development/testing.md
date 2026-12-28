@@ -22,7 +22,7 @@ make test-live
 
 - `make test` は Rust ライブラリをビルドし、Cargo ワークスペースと [Swift テスト](../../Tests/QuarryTests)を実行します。Metal デバイスが必要なテストは、利用できない環境ではスキップされます。
 - `cargo test -p quarry-ffi` はハンドルの寿命と C ABI を検査します。[レイアウトテスト](../../crates/quarry-ffi/src/layout_tests.rs)はホストの C11 コンパイラ `cc` を使い、`QrVertex`、`QrMesh`、`QrPart`、`QrReference` のサイズ、アラインメント、各フィールドのオフセットを Rust の値と照合します。
-- `make test-live` は macOS のデスクトップで一時的なビューワーを起動します。[検証スクリプト](../../scripts/verify-session.swift) が別プロセスから、保存直後の版と PNG の画素、エラーからの復旧、参考画像の差し替え、曲線の投影、候補比較と単独撮影の一致を確認します。Metal 描画と Unix ドメインソケットへの接続が必要です。
+- `make test-live` は macOS のデスクトップで一時的なビューワーを起動します。[検証スクリプト](../../scripts/verify-session.swift) が別プロセスから、保存直後の版と PNG の画素、エラーからの復旧、参考画像の差し替え、曲線の投影、候補比較と単独撮影の一致を確認します。視点の追加と並べ替え、グリッドの有無、シンボリックリンクからの撮影も検査します。Metal 描画と Unix ドメインソケットへの接続が必要です。
 - Rust コアだけを検証する場合は `cargo test --locked -p quarry-core` で実行できます。Swift や Metal は不要です。
 
 ### 書式と静的解析

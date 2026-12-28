@@ -162,16 +162,20 @@ final class ReferenceTests: XCTestCase {
     XCTAssertTrue(second.texture === layer.texture)
     var camera = Camera()
     camera.frameReference(r, aspect: 2)
-    func capture(_ amount: Float?) throws -> [UInt8] {
+    func capture(_ amount: Float?) async throws -> [UInt8] {
       layer.opacity = amount ?? 0
-      let im = try renderer.capture(
+      let im = try await renderer.capture(
         mesh, camera: camera, width: 8, height: 4, overlay: amount == nil ? nil : layer)
       return Array(try XCTUnwrap(im.dataProvider?.data) as Data)
     }
-    let solid = try capture(nil)
-    XCTAssertEqual(try capture(0), solid)
-    XCTAssertThrowsError(try capture(1.1))
-    let photo = try capture(1)
+    let solid = try await capture(nil)
+    let transparent = try await capture(0)
+    XCTAssertEqual(transparent, solid)
+    do {
+      _ = try await capture(1.1)
+      XCTFail("Expected invalid overlay opacity to fail")
+    } catch is Diagnostic {}
+    let photo = try await capture(1)
     // BGRA output. One padding column on both sides.
     func pixel(_ p: [UInt8], _ x: Int, _ y: Int) -> [UInt8] {
       let i = 4 * (y * 8 + x)
@@ -183,7 +187,7 @@ final class ReferenceTests: XCTestCase {
     for (x, y) in [(0, 0), (7, 2), (5, 3)] {
       XCTAssertEqual(pixel(photo, x, y), pixel(solid, x, y))
     }
-    let half = try capture(0.5)
+    let half = try await capture(0.5)
     let red = Int(pixel(half, 1, 0)[2])
     XCTAssertTrue((186...199).contains(red), "Blended red channel: \(red)")
     XCTAssertGreaterThan(Int(pixel(photo, 1, 1)[2]), 180)
@@ -193,7 +197,7 @@ final class ReferenceTests: XCTestCase {
     // It must land at exactly the same pixel with the model hidden by the image.
     layer.contour = true
     layer.opacity = 1
-    let outlined = try renderer.capture(
+    let outlined = try await renderer.capture(
       mesh, camera: camera, width: 120, height: 80, overlay: layer)
     let contour = Array(try XCTUnwrap(outlined.dataProvider?.data) as Data)
     func color(_ x: Int) -> [UInt8] {

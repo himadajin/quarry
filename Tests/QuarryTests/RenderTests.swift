@@ -7,6 +7,40 @@ import QuarryMetal
 import XCTest
 
 final class RenderTests: XCTestCase {
+  @MainActor func testConcurrentCapturesKeepTheirOwnPixelsAcrossCancellation() async throws {
+    guard MTLCreateSystemDefaultDevice() != nil else { throw XCTSkip("A Metal device is required") }
+    let renderer = try Renderer()
+    let jobs = try (0..<8).map { i in
+      let rgb = i.isMultiple(of: 2) ? "1,0,0" : "0,0,1"
+      let source = "fn main() -> Mesh { cube(1).paint(Color(\(rgb))) }"
+      let model = try Model(Data(source.utf8))
+      let mesh = try DrawMesh(model: model, device: renderer.device)
+      var camera = Camera()
+      camera.frameFront(model.bounds, aspect: 1)
+      return Task { @MainActor in
+        try await renderer.capture(mesh, camera: camera, width: 127 + i * 2, height: 101)
+      }
+    }
+    // Cancel before the main actor starts running the queued requests.
+    jobs[3].cancel()
+    // Read the first frame after later commands have completed.
+    for i in jobs.indices.reversed() {
+      do {
+        let image = try await jobs[i].value
+        XCTAssertNotEqual(i, 3)
+        XCTAssertEqual(image.width, 127 + i * 2)
+        XCTAssertEqual(image.height, 101)
+        let data = try XCTUnwrap(image.dataProvider?.data)
+        let bytes = try XCTUnwrap(CFDataGetBytePtr(data))
+        let center = (image.height / 2) * image.bytesPerRow + (image.width / 2) * 4
+        let channel = i.isMultiple(of: 2) ? 2 : 0
+        XCTAssertGreaterThan(Int(bytes[center + channel]), Int(bytes[center + 2 - channel]) + 60)
+      } catch is CancellationError {
+        XCTAssertEqual(i, 3)
+      }
+    }
+  }
+
   @MainActor func testMetalDepthAndPNG() async throws {
     guard MTLCreateSystemDefaultDevice() != nil else {
       throw XCTSkip("A real Metal device is required for the rendering test")
@@ -27,7 +61,7 @@ final class RenderTests: XCTestCase {
     camera.frame(model.bounds, aspect: 1)
     for yaw: Float in [0, .pi] {
       camera.yaw = yaw
-      let image = try renderer.capture(mesh, camera: camera, width: 128, height: 128)
+      let image = try await renderer.capture(mesh, camera: camera, width: 128, height: 128)
       let pixels = try XCTUnwrap(image.dataProvider?.data)
       let bytes = try XCTUnwrap(CFDataGetBytePtr(pixels))
       let center = 64 * image.bytesPerRow + 64 * 4
@@ -45,6 +79,9 @@ final class RenderTests: XCTestCase {
       XCTAssertEqual(decoded.width, 128)
       XCTAssertEqual(decoded.height, 128)
     }
-    XCTAssertThrowsError(try renderer.capture(mesh, camera: camera, width: 0, height: 1024))
+    do {
+      _ = try await renderer.capture(mesh, camera: camera, width: 0, height: 1024)
+      XCTFail("Expected invalid dimensions to fail")
+    } catch is Diagnostic {}
   }
 }

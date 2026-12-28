@@ -24,8 +24,8 @@ struct CaptureView {
   let overlay: Overlay?
   let settings: CaptureSettings
 
-  @MainActor func image(_ mesh: DrawMesh, renderer: Renderer) throws -> CGImage {
-    try renderer.capture(
+  @MainActor func image(_ mesh: DrawMesh, renderer: Renderer) async throws -> CGImage {
+    try await renderer.capture(
       mesh, camera: camera, width: settings.width, height: settings.height,
       showGrid: settings.grid, overlay: overlay)
   }

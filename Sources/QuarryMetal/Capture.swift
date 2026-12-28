@@ -5,16 +5,64 @@ import Metal
 import QuarryKit
 import UniformTypeIdentifiers
 
+// One offscreen framebuffer per renderer, even when several clients submit
+// requests. Window draws can still enqueue work on the same Metal queue.
+@MainActor final class CaptureQueue {
+  private var busy = false
+  private var pending: [CheckedContinuation<Void, Never>] = []
+
+  func acquire() async {
+    if busy {
+      await withCheckedContinuation { pending.append($0) }
+    } else {
+      busy = true
+    }
+  }
+
+  func release() {
+    if pending.isEmpty {
+      busy = false
+    } else {
+      pending.removeFirst().resume()
+    }
+  }
+}
+
 extension Renderer {
   public func capture(
     _ mesh: DrawMesh, camera: Camera, width: Int, height: Int,
     showGrid: Bool = false, overlay: Overlay? = nil
-  ) throws -> CGImage {
+  ) async throws -> CGImage {
     guard (1...8192).contains(width), (1...8192).contains(height),
       width * height <= 16_777_216
     else {
       throw Diagnostic("Image dimensions must be 1...8192, up to 16 megapixels")
     }
+    await captures.acquire()
+    defer { captures.release() }
+    try Task.checkCancellation()
+    let (commands, pixels) = try autoreleasepool {
+      try encodeCapture(
+        mesh, camera: camera, width: width, height: height, showGrid: showGrid, overlay: overlay)
+    }
+    return try await withCheckedThrowingContinuation { continuation in
+      commands.addCompletedHandler { completed in
+        if let error = completed.error {
+          continuation.resume(throwing: error)
+          return
+        }
+        // Leave image creation off both the main actor and Metal's completion thread.
+        DispatchQueue.global(qos: .userInitiated).async {
+          continuation.resume(with: Result { try autoreleasepool { try pixels.image() } })
+        }
+      }
+      commands.commit()
+    }
+  }
+
+  private func encodeCapture(
+    _ mesh: DrawMesh, camera: Camera, width: Int, height: Int, showGrid: Bool, overlay: Overlay?
+  ) throws -> (MTLCommandBuffer, CapturedPixels) {
     func texture(_ format: MTLPixelFormat, count: Int, shared: Bool = false) throws -> MTLTexture {
       let desc = MTLTextureDescriptor.texture2DDescriptor(
         pixelFormat: format, width: width, height: height, mipmapped: false)
@@ -43,17 +91,25 @@ extension Renderer {
     pass.depthAttachment.texture = try texture(depthFormat, count: samples)
     let commands = try encode(
       mesh, camera: camera, showGrid: showGrid, overlay: overlay, pass: pass)
-    commands.commit()
-    commands.waitUntilCompleted()
-    if let error = commands.error { throw error }
+    return (commands, CapturedPixels(target: target))
+  }
+}
 
+// A unique texture per capture. The GPU is its only writer. The completion
+// handler transfers it to one reader, and no later draw can reuse it.
+private struct CapturedPixels: @unchecked Sendable {
+  let target: MTLTexture
+
+  func image() throws -> CGImage {
+    let width = target.width
+    let height = target.height
     let stride = width * 4
-    var data = Data(count: height * stride)
-    data.withUnsafeMutableBytes { bytes in
-      target.getBytes(
-        bytes.baseAddress!, bytesPerRow: stride,
-        from: MTLRegionMake2D(0, 0, width, height), mipmapLevel: 0)
+    guard let data = NSMutableData(length: stride * height) else {
+      throw Diagnostic("Could not allocate the capture readback buffer")
     }
+    target.getBytes(
+      data.mutableBytes, bytesPerRow: stride,
+      from: MTLRegionMake2D(0, 0, width, height), mipmapLevel: 0)
     let bitmap: CGBitmapInfo = [
       .byteOrder32Little,
       CGBitmapInfo(rawValue: CGImageAlphaInfo.premultipliedFirst.rawValue),
@@ -70,7 +126,9 @@ extension Renderer {
     }
     return image
   }
+}
 
+extension Renderer {
   public nonisolated static func savePNG(_ image: CGImage, to url: URL) throws {
     let data = NSMutableData()
     guard
