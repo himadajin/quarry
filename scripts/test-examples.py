@@ -78,14 +78,19 @@ class ExampleTools(unittest.TestCase):
             ("bangs-only", "lily-bangs.qr"),
         ]:
             template = (ROOT / "examples" / example).read_text()
-            for source in ("", template * 2):
+            commented = "".join("// " + line for line in template.splitlines(keepends=True))
+            for source, message in [
+                ("", "Expected one occurrence"),
+                (template * 2, "Expected one occurrence"),
+                (commented, "at the start of a code line"),
+            ]:
                 (self.root / "input").write_text(source)
                 result = subprocess.run(
                     [sys.executable, "scripts/prepare-example.py", mode, "input", "result"],
                     cwd=self.root, stderr=subprocess.PIPE, text=True,
                 )
                 self.assertNotEqual(result.returncode, 0)
-                self.assertIn("Expected one occurrence", result.stderr)
+                self.assertIn(message, result.stderr)
                 self.assertFalse((self.root / "result").exists())
 
     def test_only_the_base_expression_is_removed(self):

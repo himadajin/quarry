@@ -102,6 +102,14 @@ final class CurveTests: XCTestCase {
     let file = Examples.root.appendingPathComponent("examples/lily-bangs.qr")
     let model = try Model(Data(contentsOf: file), file: file)
     let bangs = try addedTriangles(in: model, over: scene)
+    // Seven 8-point, two 7-point and five 6-point locks, all tapered at both ends.
+    // Each span has 12 steps with 16 sides. The two tips remove one quad per side.
+    let spans = 7 * 7 + 2 * 6 + 5 * 5
+    let expectedTriangles = (spans * 12 - 14) * 16 * 2
+    guard bangs.count == expectedTriangles else {
+      throw Diagnostic(
+        "Expected only the 14 locks (\(expectedTriangles) triangles), found \(bangs.count)")
+    }
     for (iris, profile) in [("Iris.L", "left"), ("Iris.R", "right")] {
       let eye = scene.parts.filter { $0.name == iris }.flatMap { $0.vertices }.map { id in
         let p = scene.vertices[id].position

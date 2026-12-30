@@ -9,12 +9,22 @@ def replace_once(source, old, new):
     count = source.count(old)
     if count != 1:
         raise ValueError(f"Expected one occurrence of {old!r}, found {count}")
-    return source.replace(old, new)
+    # The bundled declarations and mesh calls start on their own lines.
+    # Reject stale matches inside a comment or a different expression.
+    before, _, after = source.partition(old)
+    line_start = before.rfind("\n") + 1
+    if before[line_start:].strip():
+        raise ValueError(f"Expected {old!r} at the start of a code line")
+    if not new and after.startswith("\n"):
+        return before[:line_start] + after[1:]
+    return before + new + after
 
 
 def prepare(source, mode):
     if mode == "dressed":
-        return replace_once(source, '"../local/plain-base.glb"', '"../local/lily.glb"')
+        return replace_once(
+            source, 'load_mesh("../local/plain-base.glb")', 'load_mesh("../local/lily.glb")'
+        )
     if mode == "overlay":
         source = replace_once(source, "fn main(", "fn isolated(")
         return replace_once(source, "fn on_lily(", "fn main(")

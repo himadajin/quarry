@@ -297,8 +297,9 @@ func verify() throws {
   try saveInput(Data(selection.utf8), to: file, "selection")
   try look(expectedChannel: 0, camera: "front", detail: true)
   let shown = try Data(contentsOf: image)
-  let wrong = selection.replacingOccurrences(of: "base.inflate", with: "sphere(mm(50)).inflate")
-  guard wrong != selection else { throw Failure("Missing deformation call") }
+  let parts = selection.components(separatedBy: "base.inflate")
+  guard parts.count == 2 else { throw Failure("Expected one deformation call") }
+  let wrong = parts.joined(separator: "sphere(mm(50)).inflate")
   try saveInput(Data(wrong.utf8), to: file, "mismatched selection", valid: false)
   try look(expectedChannel: nil, diagnostic: "selection topology mismatch")
   guard try Data(contentsOf: image) == shown else { throw Failure("Stale selection output") }
