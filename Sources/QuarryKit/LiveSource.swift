@@ -171,7 +171,8 @@ private final class Watch {
     previous = nil
   }
 
-  /// A look request must read the file even before the first vnode event.
+  /// Read the latest source and dependencies before capturing or comparing
+  /// candidates, even if file change notifications have yet to arrive.
   /// If a concurrent refresh published while we were awaiting the loader,
   /// compare against the new snapshot before attempting to publish anything.
   public func refresh() async throws -> Int {

@@ -40,16 +40,12 @@ final class SelectionTests: XCTestCase {
   }
 
   func testLocalCheeksJawAndChin() throws {
-    let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
-      .deletingLastPathComponent().deletingLastPathComponent()
-    let file = root.appendingPathComponent("examples/plain-face.qr")
-    let asset = root.appendingPathComponent("local/plain-base.glb")
-    guard FileManager.default.fileExists(atPath: asset.path) else {
-      throw XCTSkip("Run make plain-base to verify the local face example")
-    }
+    try Examples.requirePlainBase()
+    let file = Examples.root.appendingPathComponent("examples/plain-face.qr")
+    let asset = Examples.root.appendingPathComponent("local/plain-base.glb")
     let scene = try GLB(Data(contentsOf: asset))
-    let code = try String(contentsOf: file, encoding: .utf8).replacingOccurrences(
-      of: "fn main(", with: "fn edit(")
+    let code = try String(contentsOf: file, encoding: .utf8).replacingFixture(
+      "fn main(", with: "fn edit(")
     let assets = Assets(file: file)
     let original = try assets.load("../local/plain-base.glb")
     let rest = try positions(original, scene: scene)
@@ -69,18 +65,29 @@ final class SelectionTests: XCTestCase {
     for part in scene.parts where part.name != "Head" || part.material != "01a  Skin | Face" {
       for draw in part.vertices { protected.insert(Int(scene.drawToEdit[draw])) }
     }
+    // Measured on this rest pose in metres. Keep the eye band and lips fixed
+    // even where the cheek and jaw falloffs overlap the facial skin.
+    func protectedFace(_ p: SIMD3<Float>) -> Bool {
+      let eyeBand = p.y >= 1.363
+      let lips = abs(p.x) <= 0.015 && (1.323...1.335).contains(p.y) && p.z > 0.078
+      return eyeBand || lips
+    }
+    let cheekCoreDisplacement: Float = 0.0024
+    let expectedCheekPeak: Float = 0.0025
+    let minimumJawPeak: Float = 0.002
+    let expectedChinPeak: Float = 0.0015
+    let peakTolerance: Float = 0.000001
+    let maximumMovedPoints = rest.count / 10
     var moved = 0
-    var left = 0
-    var right = 0
+    var characterLeft = 0
+    var characterRight = 0
     var peak = SIMD3<Float>.zero
     for i in rest.indices {
       let p = rest[i]
       let a = cheek[i] - p
       let b = jaw[i] - p
       let c = chin[i] - p
-      if protected.contains(i) || p.y >= 1.363
-        || (abs(p.x) <= 0.015 && (1.323...1.335).contains(p.y) && p.z > 0.078)
-      {
+      if protected.contains(i) || protectedFace(p) {
         guard result[i] == p && a == .zero && b == .zero && c == .zero else {
           throw Diagnostic("Protected edit point moved: \(i) at \(p)")
         }
@@ -89,19 +96,20 @@ final class SelectionTests: XCTestCase {
         c.x == 0, c.z == 0, c.y <= 0
       else { throw Diagnostic("Incorrect jaw or chin direction") }
       if result[i] != p { moved += 1 }
-      if length(a) > 0.0024 {
-        if p.x > 0 { left += 1 } else { right += 1 }
+      if length(a) > cheekCoreDisplacement {
+        if p.x > 0 { characterLeft += 1 } else { characterRight += 1 }
         XCTAssertGreaterThan(a.x * p.x, 0)
         XCTAssertGreaterThan(a.z, 0)
       }
       peak = simd_max(peak, SIMD3(length(a), abs(b.x), abs(c.y)))
     }
-    XCTAssertGreaterThan(left, 0)
-    XCTAssertGreaterThan(right, 0)
-    XCTAssertEqual(peak.x, 0.0025, accuracy: 0.000001)
-    XCTAssertGreaterThan(peak.y, 0.002)
-    XCTAssertEqual(peak.z, 0.0015, accuracy: 0.000001)
-    XCTAssertLessThan(moved, rest.count / 10)
+    XCTAssertGreaterThan(characterLeft, 0)
+    XCTAssertGreaterThan(characterRight, 0)
+    XCTAssertEqual(peak.x, expectedCheekPeak, accuracy: peakTolerance)
+    XCTAssertGreaterThan(peak.y, minimumJawPeak)
+    XCTAssertEqual(peak.z, expectedChinPeak, accuracy: peakTolerance)
+    XCTAssertLessThan(moved, maximumMovedPoints)
+    let minimumAreaRatio: Float = 0.1
     var modifiedTriangles = 0
     for k in stride(from: 0, to: scene.indices.count, by: 3) {
       func edit(_ offset: Int) -> Int { Int(scene.drawToEdit[Int(scene.indices[k + offset])]) }
@@ -111,7 +119,7 @@ final class SelectionTests: XCTestCase {
       if result[a] == rest[a] && result[b] == rest[b] && result[c] == rest[c] { continue }
       let before = cross(rest[b] - rest[a], rest[c] - rest[a])
       let after = cross(result[b] - result[a], result[c] - result[a])
-      guard dot(before, after) > 0, length(after) > 0.1 * length(before) else {
+      guard dot(before, after) > 0, length(after) > minimumAreaRatio * length(before) else {
         throw Diagnostic("Inverted or collapsed triangle \(k/3)")
       }
       modifiedTriangles += 1

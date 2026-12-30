@@ -193,7 +193,8 @@ import UniformTypeIdentifiers
       status.textColor = NSColor.systemMint
       let time = String(format: "%.2f ms", update.milliseconds)
       detail.stringValue = "\(model.triangleCount.formatted()) triangles    ·    \(time)"
-      detail.toolTip = "CPU time for compilation and geometry evaluation"
+      detail.toolTip =
+        "Model update time after reading the main file, excluding file notifications and drawing"
       diagnostic.isHidden = true
       let side = model.bounds.size * 1000
       log(

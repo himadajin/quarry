@@ -22,8 +22,14 @@ public struct DetailFrame: Codable, Sendable, Equatable {
   }
 
   private init(_ mm: SIMD4<Float>) throws {
-    guard (0..<4).allSatisfy({ abs(mm[$0]) <= 1e10 }), mm.w >= 0.001 else {
-      throw Diagnostic("Expected finite frame coordinates and positive height in mm")
+    guard (0..<4).allSatisfy({ mm[$0].isFinite }) else {
+      throw Diagnostic("--frame-mm requires finite coordinates and height")
+    }
+    guard (0..<3).allSatisfy({ abs(mm[$0]) <= 1e10 }) else {
+      throw Diagnostic("--frame-mm X, Y and Z must each be within ±1e10 mm")
+    }
+    guard (0.001...1e10).contains(mm.w) else {
+      throw Diagnostic("--frame-mm height must be in 0.001...1e10 mm")
     }
     millimeters = mm
   }

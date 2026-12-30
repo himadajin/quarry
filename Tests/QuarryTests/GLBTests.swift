@@ -171,12 +171,9 @@ final class GLBTests: XCTestCase {
       let triangles: Int
       let materials: [String: [Float]]
     }
-    let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
-      .deletingLastPathComponent().deletingLastPathComponent()
+    try Examples.requirePlainBase(compareWithBlender: true)
+    let root = Examples.root
     let json = root.appendingPathComponent("local/plain-base.json")
-    guard FileManager.default.fileExists(atPath: json.path) else {
-      throw XCTSkip("Run make plain-base to compare the local Blender reference")
-    }
     let original = try JSONDecoder().decode([String: Reference].self, from: Data(contentsOf: json))
     let glb = root.appendingPathComponent("local/plain-base.glb")
     let data = try Data(contentsOf: glb)

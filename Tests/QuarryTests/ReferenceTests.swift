@@ -64,12 +64,12 @@ final class ReferenceTests: XCTestCase {
   func testCanonicalNamesResolveUnambiguously() throws {
     let doc = try Document()
     defer { doc.clean() }
-    let source = calibrated.replacingOccurrences(of: "\"front\"", with: "\"が\"")
-    let duplicate = source.replacingOccurrences(of: "\"left\"", with: "\"か\u{3099}\"")
+    let source = try calibrated.replacingFixture("\"front\"", with: "\"が\"")
+    let duplicate = try source.replacingFixture("\"left\"", with: "\"か\u{3099}\"")
     XCTAssertThrowsError(try Model(Data(duplicate.utf8), file: doc.file)) {
       XCTAssertTrue(String(describing: $0).contains("duplicate reference name"))
     }
-    let distinct = source.replacingOccurrences(of: "\"left\"", with: "\"側面 A\"")
+    let distinct = try source.replacingFixture("\"left\"", with: "\"側面 A\"")
     let model = try Model(Data(distinct.utf8), file: doc.file)
     XCTAssertEqual(try model.references.named("か\u{3099}").direction, [0, 0, -1])
     XCTAssertEqual(try model.references.named("側面 A").direction, [-1, 0, 0])
@@ -236,7 +236,7 @@ final class ReferenceTests: XCTestCase {
     XCTAssertTrue(a.sharesGeometry(with: b))
     XCTAssertEqual(a.references[0].image.pixels.first, 255)
     XCTAssertEqual(b.references[0].image.pixels.first, 42)
-    let shifted = calibrated.replacingOccurrences(of: "Vec2(2,3.5)", with: "Vec2(1,3.5)")
+    let shifted = try calibrated.replacingFixture("Vec2(2,3.5)", with: "Vec2(1,3.5)")
     try Data(shifted.utf8).write(to: doc.file, options: .atomic)
     _ = try await live.refresh()
     let c = try XCTUnwrap(updates.last).result.get()

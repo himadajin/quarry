@@ -18,14 +18,15 @@ fn references() -> [Reference] {
 }
 
 fn hair_shell() -> Mesh {
-    // Above 1420 + 35 mm the front section rounds into an ellipsoidal dome.
+    // The upper cap starts at centerY + span / 2 = 1455 mm.
+    let centerY: Float = mm(1395);
     let span: Float = mm(120);
     capsule(radii: Vec3(mm(113), mm(127), mm(126)), span: span)
-        .translate(Vec3(0, mm(1455) - span / 2, -mm(3)))
+        .translate(Vec3(0, centerY, -mm(3)))
 }
 
 fn fringe_path(offsets: [Float]) -> Curve {
-    // First lock in Lily's blockout, from the parting to the temple.
+    // Four points on the front image trace the lock from the parting to the temple.
     let pixels: [Vec2] = [Vec2(536, 126), Vec2(502, 160), Vec2(484, 198), Vec2(480, 234)];
     front().project_curve(hair_shell(), pixels, offsets)
 }
@@ -38,8 +39,8 @@ fn fringe(offsets: [Float]) -> Mesh {
     )
 }
 
-// The final hairstyle differs from the blockout. Layer the new lock over
-// the existing hair in the dressed preview, leaving its tip on the guide.
+// Move the first three samples forward to clear the existing hair.
+// The isolated lock in main keeps them on the shell. Both share tipDepth.
 fn on_lily(tipDepth: Float = mm(0)) -> [Mesh] {
     let lock: Mesh = fringe([mm(7), mm(18), mm(12), tipDepth]);
     [load_mesh("../local/lily.glb"), lock.paint(Color(0.12, 0.79, 0.93))]

@@ -8,7 +8,8 @@ public struct Camera: Sendable {
   public var pitch: Float = 0.40
   public private(set) var distance: Float = 1
   public var orthographic = false
-  // Allow a 100 mm cube to grow to 200 mm in the same camera.
+  // Leave room for the first edits to roughly double the dimensions of a
+  // procedural model. Saving preserves the camera until the user requests a fit.
   public static let openingPadding: Float = 2.08
   public static let fieldOfView = Float.pi / 4
   private var fitDistance: Float = 1

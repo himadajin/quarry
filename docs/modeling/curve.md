@@ -4,7 +4,9 @@
 
 ## 空間上に制御点を置く
 
-```rust
+Quarry Language（`.qr`）のファイル全体です。これは制御点 3 個、ねじれ 15° の簡略版です。同梱の `curve.qr` は 4 点、24° で、幅・厚み・色も異なります。
+
+```quarry
 fn path() -> Curve {
     curve([Vec3(0, mm(100), 0), Vec3(mm(15), mm(50), mm(8)), Vec3(0, 0, mm(20))],
           normal: Vec3(0, 0, 1))
@@ -23,11 +25,16 @@ fn main(twist: Float = deg(15)) -> Mesh {
 
 ## 画像から曲面へ投影する
 
-次の例は `examples/` 内で同梱の [Scout の画像](../../examples/scout-front.png)を使います。頭部に見立てた球と、その手前に沿った毛束を表示します。
+同梱の [Scout の画像](../../examples/scout-front.png)をコピーし、下の Quarry Language（`.qr`）のファイル全体を `output/scout-strand.qr` に保存します。`make view MODEL=output/scout-strand.qr` で頭部に見立てた球と、その手前に沿った毛束を表示できます。
 
-```rust
+```sh
+mkdir -p output
+cp -n examples/scout-front.png output/
+```
+
+```quarry
 fn front() -> Reference {
-    orthographic(image("scout-front.png"), Vec3(0, 0, -1), Vec2(132, 326), mm(0.5))
+    orthographic(image("scout-front.png"), Vec3(0, 0, -1), Vec2(132, 326), mm(0.5), name: "front")
 }
 
 fn references() -> Reference { front() }
@@ -43,6 +50,6 @@ fn main(tip: Float = mm(6)) -> [Mesh] {
 
 `project_curve` は[元画像上の点](reference.md)ごとに、カメラに最も近い面との交点を取ります。第 4 引数の `offsets` は各交点から視線に沿った補正量です。正なら手前、負なら奥へ移します。面の傾きにかかわらず、投影元の画素位置を維持します。省略すると全点が 0 になります。
 
-`missed the target surface` が出た場合は、診断にある画像名と点番号（1 始まり）を見て、その点が投影先の輪郭内に入るように調整します。補正量は交点が見つかった後に適用されます。
+`missed the target surface` が出た場合は、診断にある参考画像の登録名と点番号（1 始まり）を見て、その点が投影先の輪郭内に入るように調整します。補正量は交点が見つかった後に適用されます。
 
 投影に使う曲面を表示する必要がなければ、`main` から毛束だけを返せます。[Lily の作例](../examples/lily-bangs.md)では頭を包む補助曲面を使っています。

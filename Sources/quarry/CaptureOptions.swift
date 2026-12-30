@@ -2,7 +2,8 @@ import Foundation
 import QuarryKit
 
 extension Quarry {
-  /// Use identical camera, source-pixel and opacity semantics in all three commands.
+  /// Share framing, reference calibration and overlay settings. A viewer uses
+  /// its drawable size. Captures and each variant view may override size and camera.
   static func options(_ command: String, file: URL, args: ArraySlice<String>) throws -> LookRequest
   {
     var request = LookRequest(file: file)
@@ -48,6 +49,13 @@ extension LookRequest {
   func validateCamera() throws {
     if camera != .current && (reference != nil || opacity != nil || contour == true) {
       throw Diagnostic("A reference fixes the view direction. Omit --camera or use current.")
+    }
+  }
+
+  func validateOverlay(active: Bool) throws {
+    if !active, contour == true || opacity != nil {
+      let option = contour == true ? "--contour" : "--opacity"
+      throw Diagnostic("\(option) requires an active reference")
     }
   }
 

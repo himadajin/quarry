@@ -41,6 +41,9 @@ public struct VariantValue: Codable, Sendable, Equatable {
 
   public init(_ token: String) throws {
     input = token.trimmingCharacters(in: .whitespacesAndNewlines)
+    guard input.utf8.count <= 64 else {
+      throw Diagnostic("Each --values entry must be at most 64 UTF-8 bytes")
+    }
     var number = input[...]
     var unit = ""
     for name in ["mm", "cm", "deg"] {
@@ -54,7 +57,7 @@ public struct VariantValue: Codable, Sendable, Equatable {
       unit = name
       break
     }
-    guard input.utf8.count <= 64, let scalar = Double(number), scalar.isFinite else {
+    guard let scalar = Double(number), scalar.isFinite else {
       throw Diagnostic("Invalid variant '\(input)'. Expected a finite number, e.g. -0.01 or -10mm")
     }
     switch unit {
@@ -89,7 +92,10 @@ public struct VariantRequest: Codable, Sendable {
   }
 
   public func validate() throws {
-    guard !parameter.isEmpty, parameter.utf8.count <= 256, !parameter.utf8.contains(0) else {
+    guard parameter.utf8.count <= 256 else {
+      throw Diagnostic("--param must be at most 256 UTF-8 bytes")
+    }
+    guard !parameter.isEmpty, !parameter.utf8.contains(0) else {
       throw Diagnostic("Expected --param NAME")
     }
     guard (1...16).contains(values.count) else {

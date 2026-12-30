@@ -17,6 +17,25 @@ import XCTest
     }
   }
 
+  func testVariantLimitsCountUTF8Bytes() throws {
+    let file = URL(fileURLWithPath: "/tmp/a.qr")
+    let token = String(repeating: "0", count: 63) + "1"
+    let value = try VariantValue("  " + token + "  ")
+    XCTAssertEqual(value.value, 1)
+    XCTAssertThrowsError(try VariantValue(token + "0")) { error in
+      XCTAssertTrue(String(describing: error).contains("64 UTF-8 bytes"))
+    }
+    func request(_ parameter: String) throws -> VariantRequest {
+      try VariantRequest(
+        file: file, parameter: parameter, values: [value], views: [LookRequest(file: file)])
+    }
+    let name = String(repeating: "x", count: 256)
+    XCTAssertNoThrow(try request(name))
+    XCTAssertThrowsError(try request(String(name.dropLast()) + "é")) { error in
+      XCTAssertTrue(String(describing: error).contains("256 UTF-8 bytes"))
+    }
+  }
+
   func testRequestBounds() throws {
     let file = URL(fileURLWithPath: "/tmp/a.qr")
     let input = try VariantValue("10mm")

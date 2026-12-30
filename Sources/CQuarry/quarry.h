@@ -55,7 +55,8 @@ const char *qr_variants_error(const QrVariants *batch);
 QrResult *qr_variant(QrVariants *batch, double value);
 void qr_variants_free(QrVariants *batch);
 // Each part covers a range of triangle indices (first, count).
-// Labels are packed consecutively as UTF-8 node name, material name per part.
+// Packed UTF-8 display name and material name per part. Names need not be unique.
+// The display name falls back from node to mesh name, then to "Node <index>".
 typedef struct {
     size_t first, count, name_length, material_length;
 } QrPart;

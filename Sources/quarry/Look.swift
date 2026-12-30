@@ -18,8 +18,8 @@ extension Quarry {
     guard sessions.count == 1 else {
       throw Diagnostic(
         sessions.isEmpty
-          ? "No active session. Start 'quarry view FILE.qr' first."
-          : "Multiple sessions. Specify a FILE.qr from 'quarry sessions'.")
+          ? "No active session. Start 'quarry view FILE' and check 'quarry sessions'."
+          : "Multiple sessions. Specify a FILE from 'quarry sessions'.")
     }
     return URL(fileURLWithPath: sessions[0].file)
   }

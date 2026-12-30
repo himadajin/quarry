@@ -37,7 +37,7 @@ struct CaptureView {
   let renderer: Renderer
   let model: Model
   let viewportCamera: Camera?
-  let plates: [Overlay]
+  let overlays: [Overlay]
   let current: Overlay?
   let width, height: Int
   let grid: Bool
@@ -51,13 +51,13 @@ struct CaptureView {
     let names = Set(requests.compactMap(\.reference))
     for name in names { _ = try model.references.named(name) }
     let renderer = try Renderer()
-    var plates: [Overlay] = []
+    var overlays: [Overlay] = []
     for ref in model.references where ref.name == fallback || names.contains(ref.name) {
-      plates.append(try Overlay(ref, device: renderer.device, reusing: plates))
+      overlays.append(try Overlay(ref, device: renderer.device, reusing: overlays))
     }
-    let current = plates.first { $0.reference.name == fallback }
+    let current = overlays.first { $0.reference.name == fallback }
     return Self(
-      renderer: renderer, model: model, viewportCamera: nil, plates: plates,
+      renderer: renderer, model: model, viewportCamera: nil, overlays: overlays,
       current: current, width: 1024, height: 768, grid: false)
   }
 
@@ -70,13 +70,13 @@ struct CaptureView {
     var overlay = useCurrent ? current : nil
     if let name = request.reference {
       _ = try model.references.named(name)
-      guard let plate = plates.first(where: { $0.reference.name == name }) else {
+      guard let selected = overlays.first(where: { $0.reference.name == name }) else {
         throw Diagnostic("No texture for reference '\(name)'")
       }
-      overlay = plate
+      overlay = selected
     }
+    try request.validateOverlay(active: overlay != nil)
     if request.opacity != nil || request.contour != nil {
-      guard overlay != nil else { throw Diagnostic("--opacity requires an active reference") }
       overlay?.opacity = request.opacity ?? (request.contour == true ? 1 : Overlay.defaultOpacity)
       overlay?.contour = request.contour == true
     }
