@@ -57,4 +57,4 @@ widths, thicknesses, twist ─────────────────�
 
 `evaluationMS` は各候補の形状評価、`elapsedMS` は撮影準備から一覧と個別 PNG の書き込み完了までの実時間です。起動、通常モデルの読み込み・同期、JSON の保存と CLI への転送は含みません。`evaluatedNodes` は実行した形状ノード数、`reusedProjections` は再利用した投影ノード数です。`processPeakResidentBytes` は評価したプロセスの起動後の最大常駐メモリで、比較単独の増分や GPU の使用量とは区別します。
 
-実測例は[候補比較の性能測定](testing.md#候補比較の性能測定)を参照してください。
+測定手順は[候補比較の性能測定](testing.md#候補比較の性能測定)を参照してください。
