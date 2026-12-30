@@ -1,7 +1,7 @@
 use quarry_core::{RenderMesh, Snapshot, compile};
 use std::sync::Arc;
 
-const LILY: &str = include_str!("../../../examples/lily-fringe.qr");
+mod lily;
 
 fn snapshot(code: &str) -> (Arc<Snapshot>, RenderMesh) {
     compile(code)
@@ -19,7 +19,7 @@ fn same(a: &RenderMesh, b: &RenderMesh) {
 
 #[test]
 fn lily_batch_matches_separate_evaluations_and_reuses_only_the_hits() {
-    let (base, shown) = snapshot(LILY);
+    let (base, shown) = snapshot(lily::FRINGE);
     let mut variants = base.variants("tipDepth").unwrap();
     for (i, (depth, u)) in [(-10, 490.12), (0, 482.46), (10, 474.80), (-10, 490.12)]
         .into_iter()
@@ -28,15 +28,12 @@ fn lily_batch_matches_separate_evaluations_and_reuses_only_the_hits() {
         let model = variants.evaluate(f64::from(depth) / 1000.).unwrap();
         assert_eq!(variants.reused_projections(), usize::from(i != 0));
         assert_eq!(variants.evaluated_nodes(), if i == 0 { 6 } else { 3 });
-        let code = LILY.replace(
-            "fn main(tipDepth: Float = mm(0))",
-            &format!("fn main(tipDepth: Float = mm({depth}))"),
-        );
-        let independent = compile(&code).unwrap();
+        let independent = lily::fringe_at(depth);
         same(&model, &independent.evaluate().unwrap());
         let tip = model.strand_end().unwrap();
         let refs = independent.references().unwrap();
-        for (reference, uv) in refs.iter().zip([[480., 234.], [u, 253.2]]) {
+        for (name, uv) in [("front", [480., 234.]), ("left", [u, 253.2])] {
+            let reference = lily::named(&refs, name);
             for (actual, expected) in reference.project(tip).into_iter().zip(uv) {
                 assert!((actual - expected).abs() < 0.005);
             }
@@ -137,6 +134,6 @@ fn imports_are_frozen_and_measured_endpoints_follow_final_geometry() {
         assert_eq!(p, [1., 1. + amount as f32, 2.]);
     }
     assert_eq!(reads, 1);
-    let multi = source.replace("load_mesh(\"base.glb\")", "m");
+    let multi = lily::replace_once(source, "load_mesh(\"base.glb\")", "m");
     assert_eq!(snapshot(&multi).1.strand_end(), None);
 }

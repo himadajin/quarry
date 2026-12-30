@@ -1,7 +1,8 @@
 use quarry_core::{RenderMesh, compile};
 use std::collections::HashMap;
 
-const LILY: &str = include_str!("../../../examples/lily-fringe.qr");
+mod lily;
+use lily::{FRINGE, named, replace_once};
 const FREE: &str = include_str!("../../../examples/curve.qr");
 const SIDES: usize = 16;
 const STEPS: usize = 12;
@@ -71,33 +72,36 @@ fn check_strands(mesh: &RenderMesh, count: usize) {
 
 #[test]
 fn lily_full_bangs_retain_closed_locks_and_the_front_design() {
-    // As in make bangs-only, isolate the generated geometry. The image
-    // calibration works without loading the private plates or the GLB.
-    let source = include_str!("../../../examples/lily-bangs.qr")
-        .lines()
-        .filter(|line| !line.contains("load_mesh("))
-        .collect::<Vec<_>>()
-        .join("\n");
-    let program = compile(&source).unwrap();
+    // Exercise the unmodified assembly. The stand-in for the dressed model
+    // is a closed cube outside the central strip used to identify the tip.
+    let program = compile(include_str!("../../../examples/lily-bangs.qr")).unwrap();
     let refs = program.references().unwrap();
-    let (snapshot, mesh) = program.snapshot(|_| panic!("unexpected import")).unwrap();
-    check_strands(&mesh, 14);
+    let (snapshot, mesh) = program
+        .snapshot(|path| {
+            assert_eq!(path, "../local/lily-bangs-base.glb");
+            Ok(render("fn main() -> Mesh { cube(mm(10)).translate(Vec3(1,0,0)) }").into())
+        })
+        .unwrap();
+    check_strands(&mesh, 14 + 1);
+    assert_eq!(mesh.strand_end(), None);
     let mut batch = snapshot.variants("tipDepth").unwrap();
     let mut previous = None;
     for depth in [-24., -20., -14.] {
         let mesh = batch.evaluate(depth / 1000.).unwrap();
-        // Between the eyes the central tip is the lowest point of the fringe.
-        let tip = mesh
-            .vertices
-            .iter()
-            .map(|v| v.position)
-            .filter(|p| p[0].abs() < 0.02)
-            .min_by(|a, b| a[1].total_cmp(&b[1]))
-            .unwrap();
-        let [u, v] = refs[0].project(tip);
+        // The center lock must have a unique lowest vertex within 20 mm
+        // of the midline. Its front projection independently checks identity.
+        let strip = || {
+            mesh.vertices
+                .iter()
+                .map(|v| v.position)
+                .filter(|p| p[0].abs() < 0.02)
+        };
+        let tip = strip().min_by(|a, b| a[1].total_cmp(&b[1])).unwrap();
+        assert_eq!(strip().filter(|p| p[1] == tip[1]).count(), 1);
+        let [u, v] = named(&refs, "front").project(tip);
         near(u, 541., 0.001);
         near(v, 249., 0.001);
-        let side = refs[1].project(tip)[0];
+        let side = named(&refs, "left").project(tip)[0];
         if let Some((z, x)) = previous {
             near(x - side, (depth as f32 - z) * 1212. / 1582., 0.001);
         }
@@ -112,7 +116,7 @@ fn center(mesh: &RenderMesh, sample: usize) -> V {
 
 #[test]
 fn lily_pixels_hit_the_dome_and_straight_section_then_sweep_one_lock() {
-    let program = compile(LILY).unwrap();
+    let program = compile(FRINGE).unwrap();
     let refs = program.references().unwrap();
     let mesh = program.evaluate().unwrap();
     check_strand(&mesh);
@@ -130,7 +134,7 @@ fn lily_pixels_hit_the_dome_and_straight_section_then_sweep_one_lock() {
         } else {
             center(&mesh, i * STEPS)
         };
-        let back = refs[0].project(p);
+        let back = named(&refs, "front").project(p);
         near(back[0], uv[0], 0.0002);
         near(back[1], uv[1], 0.0002);
         let x = (uv[0] - 543.5) * 1582. / 1200.;
@@ -153,11 +157,7 @@ fn lily_pixels_hit_the_dome_and_straight_section_then_sweep_one_lock() {
 fn lily_tip_changes_side_view_without_drifting_in_the_front_view() {
     let mut previous = None;
     for (mm, side_u) in [(-10, 490.12), (0, 482.46), (10, 474.80)] {
-        let code = LILY.replace(
-            "tipDepth: Float = mm(0)",
-            &format!("tipDepth: Float = mm({mm})"),
-        );
-        let program = compile(&code).unwrap();
+        let program = lily::fringe_at(mm);
         let refs = program.references().unwrap();
         let mesh = program.evaluate().unwrap();
         check_strand(&mesh);
@@ -167,8 +167,9 @@ fn lily_tip_changes_side_view_without_drifting_in_the_front_view() {
             .min_by(|a, b| a.position[1].total_cmp(&b.position[1]))
             .unwrap()
             .position;
-        let [u, v] = refs[0].project(tip);
-        let [s, t] = refs[1].project(tip);
+        assert_eq!(mesh.strand_end(), Some(tip));
+        let [u, v] = named(&refs, "front").project(tip);
+        let [s, t] = named(&refs, "left").project(tip);
         near(u, 480., 0.0001);
         near(v, 234., 0.0002);
         near(s, side_u, 0.01);
@@ -349,9 +350,8 @@ fn offsets_follow_the_view_ray_for_side_and_oblique_images() {
 
 #[test]
 fn misses_report_the_original_index_pixel_and_reference() {
-    let code = LILY
-        .replace("Vec2(484, 198)", "Vec2(999, 198)")
-        .replace("Vec2(480, 234)", "Vec2(1, 234)");
+    let code = replace_once(FRINGE, "Vec2(484, 198)", "Vec2(999, 198)");
+    let code = replace_once(&code, "Vec2(480, 234)", "Vec2(1, 234)");
     let err = compile(&code).unwrap().evaluate().unwrap_err();
     assert!(
         code.lines()

@@ -23,8 +23,28 @@ fn lily_calibrations_preserve_floor_crown_and_handedness() {
         near(r.unproject([x, top], 0.)[1], 1.582);
         near(r.project(right)[0], x + 1. / r.scale);
     }
-    let front = &refs[0];
-    let left = &refs[1];
+    let named = |name| refs.iter().find(|r| &*r.name == name).unwrap();
+    for source in [
+        include_str!("../../../examples/lily-fringe.qr"),
+        include_str!("../../../examples/lily-bangs.qr"),
+    ] {
+        let views = compile(source).unwrap().references().unwrap();
+        assert_eq!(views.len(), 3);
+        for name in ["front", "left", "right"] {
+            let view = views.iter().find(|r| &*r.name == name).unwrap();
+            let expected = named(name);
+            assert_eq!(
+                &*view.path,
+                format!("../local/lily-references/image-{name}.png")
+            );
+            assert_eq!(view.path, expected.path);
+            assert_eq!(view.direction, expected.direction);
+            assert_eq!(view.origin, expected.origin);
+            assert_eq!(view.scale, expected.scale);
+        }
+    }
+    let front = named("front");
+    let left = named("left");
     for (mm, expected) in [(-10., 490.12), (0., 482.46), (10., 474.80)] {
         let p = front.unproject([480., 234.], (81.63 + mm) / 1000.);
         near(p[0], -0.08371);

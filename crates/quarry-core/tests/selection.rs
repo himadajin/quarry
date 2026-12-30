@@ -160,6 +160,26 @@ fn independent_sources_never_match_by_count() {
 }
 
 #[test]
+fn selection_sources_follow_import_spelling_even_with_shared_storage() {
+    let shared = Arc::new(preview("fn main() -> Mesh { cube(1) }"));
+    let run = |path| {
+        let source = format!(
+            r#"fn main() -> Mesh {{
+                let base: Mesh = load_mesh("base.glb");
+                let all: Selection = base.select_sphere(Vec3(0,0,0),2);
+                load_mesh("{path}").inflate(all,0.1)
+            }}"#
+        );
+        compile(&source)
+            .unwrap()
+            .evaluate_with(|_| Ok(shared.clone()))
+    };
+    assert!(run("base.glb").is_ok());
+    let mismatch = run("./base.glb").unwrap_err();
+    assert!(mismatch.message.contains("selection topology mismatch"));
+}
+
+#[test]
 fn static_and_runtime_diagnostics() {
     for expr in [
         "m.move(1,Vec3(1,0,0))",
