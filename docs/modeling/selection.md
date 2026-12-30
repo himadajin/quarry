@@ -2,7 +2,9 @@
 
 `Selection` は、各編集頂点に 0〜1 の重みを持たせた値です。重み 1 で指定した変形をすべて適用し、0 では位置を保ちます。中間値では移動量が重みに比例します。
 
-```rust
+以下は 1 個の球に絞った簡略版です。Quarry Language（`.qr`）のファイル全体を示します。同梱の `selection.qr` とは同じ重みを使い、引き上げ量を 22 mm から 20 mm に変えています。
+
+```quarry
 fn main(pull: Float = mm(20)) -> Mesh {
     let base: Mesh = sphere(mm(50));
     let top: Selection = base.select_sphere(Vec3(0, mm(50), 0), mm(60), core: 0.2);
@@ -16,7 +18,7 @@ fn main(pull: Float = mm(20)) -> Mesh {
 
 - `select_sphere` は中心からの距離を半径で割ります。`select_ellipsoid` は中心からの変位を軸ごとの半径で割り、そのベクトルの長さを使います。半径は正の値にします。
 - この距離が `core` 以下なら重みは 1、外周で 0 になります。間は滑らかに補間します。`core` は 0〜1 で既定値は 0 です。1 を指定すると境界を含む内側が 1、外側が 0 になります。
-- `select_part` は GLB のノード名を使います。名前がなければメッシュ名、両方なければ `Node 番号` を使います。`select_material` はマテリアル名を使います。名前は空白を含めて完全一致で、同名の範囲をすべて選びます。該当する名前がなければ評価エラーです。
+- `select_part` は描画区間の表示名を使います。表示名にはまず GLB のノード名を使います。名前がなければメッシュ名、両方なければ `Node 番号` を使います。`select_material` はマテリアル名を使います。名前は空白を含めて完全一致で、同名の範囲をすべて選びます。該当する名前がなければ評価エラーです。
 - 部位や材質の境界で共有する編集頂点は、隣の面でも一緒に動きます。
 
 ## 重みを組み合わせる
@@ -40,6 +42,8 @@ fn main(pull: Float = mm(20)) -> Mesh {
 
 選択は作成時の形状で決まり、変形後も同じ頂点に同じ重みが残ります。変形後の位置から選び直すには、結果のメッシュに対して再度選択関数を呼びます。
 
-`selection topology mismatch` が出た場合は、選択と変形に同じ元メッシュを使っているか確認します。`sphere(mm(50))` を 2 回呼ぶと、それぞれ独立した形状です。冒頭のように `let base: Mesh` で受け取り、その値から選択と変形を始めてください。
+`selection topology mismatch` が出た場合は、選択と変形に同じ元メッシュを使っているか確認します。`sphere(mm(50))` を 2 回呼ぶと、それぞれ独立した形状です。GLB でも、`load_mesh("model.glb")` と `load_mesh("./model.glb")` は同じファイルを指していてもパス文字列が違うため別の選択元になります。
+
+冒頭のように `let base: Mesh = load_mesh("model.glb");` と一度だけ読み込み、`base.select_sphere(...)` で作った選択を `base.move(...)` に渡してください。詳しくは[外部ファイルの解決](../development/evaluation.md#外部ファイルの解決)を参照してください。
 
 実例は[頬と顎の変形](../examples/character-deformation.md)を参照してください。

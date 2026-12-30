@@ -4,7 +4,9 @@
 
 ## 回転と平行移動
 
-```rust
+Quarry Language（`.qr`）のファイル全体です。2 本の棒で変形の順序を比べます。
+
+```quarry
 fn main(angle: Float = deg(30)) -> [Mesh] {
     let rod: Mesh = cuboid(Vec3(mm(8), mm(60), mm(8)));
     let offset: Vec3 = Vec3(mm(40), 0, 0);
@@ -29,7 +31,9 @@ make build
 
 `check` の寸法は X、Y、Z の順で mm 表示です。向きと寸法を確認してから、次のソースを `local/model.qr` として保存すると色を変更できます。`load_mesh` の相対パスは `.qr` があるディレクトリを基準に解決します。
 
-```rust
+Quarry Language（`local/model.qr`）のファイル全体です。
+
+```quarry
 fn main() -> Mesh {
     load_mesh("model.glb").paint(Color(0.8, 0.65, 0.4))
 }

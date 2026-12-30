@@ -1,6 +1,6 @@
 # Quarry
 
-Quarry は、Codex と一緒に 3D モデルを作るための macOS 向けモデリングエンジンです。モデルの形、配置、調整値を Quarry Language のソースファイル（`.qr`）に記述します。Codex がファイルを保存するとビューワーの表示が更新され、同じ視点から変更結果を確認できます。
+Quarry は macOS 向けの 3D モデリング・レンダリングエンジンです。形状、配置、調整値を Quarry Language のソースファイル（`.qr`）に記述します。エディターでファイルを保存すると、ビューワーがモデルを再評価します。同じ視点から変更結果を確認できます。
 
 ## 立方体を表示する
 
@@ -18,7 +18,7 @@ make view
 .build/release/quarry look examples/cube.qr --width 800
 ```
 
-[はじめに](docs/getting-started.md)では同梱のロボットを使い、Codex に変更を依頼し、複数案を比較して採用するまでを説明します。
+[はじめに](docs/getting-started.md)では同梱のロボット Scout の目の間隔を変え、正面と側面から 3 案を比較します。[作例の一覧と必要な素材](docs/getting-started.md#作例の一覧)も参照してください。
 
 ## モデルを作る
 

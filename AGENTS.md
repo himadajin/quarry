@@ -1,6 +1,6 @@
 # quarry
 
-`Quarry` is a fast, iterative 3D rendering engine.
+Quarry is a 3D modeling and rendering engine for macOS.
 
 # Git Guidelines
 

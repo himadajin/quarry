@@ -54,7 +54,7 @@
 |---|---|---|
 | `image(path: String)` | `Image` | 画像ファイルを指定 |
 | `orthographic(image: Image, direction: Vec3, origin: Vec2, scale: Float, name: String?)` | `Reference` | 1 px 当たりの長さで位置合わせ |
-| `orthographic_height(image: Image, direction: Vec3, origin: Vec2, top: Float, height: Float, name: String?)` | `Reference` | 画像上の基準点から床までの画素数と実際の高さで位置合わせ |
+| `orthographic_height(image: Image, direction: Vec3, origin: Vec2, top: Float, height: Float, name: String?)` | `Reference` | `top` は上端の v 座標。床との距離 `origin.y - top`（px）で `height` を割り縮尺を求める |
 | `project(reference: Reference, point: Vec3)` | `Vec2` | 空間上の点を元画像へ投影 |
 | `unproject(reference: Reference, pixel: Vec2, depth: Float?)` | `Vec3` | 元画像の点を指定した奥行きへ移す。既定値は 0 |
 

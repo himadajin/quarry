@@ -2,7 +2,9 @@
 
 1 つの UTF-8 ファイル（`.qr`）に関数を定義します。モデルは `main` の戻り値です。変形関数は結果を新しい値として返すため、基準形状を複数の部品で共有できます。
 
-```rust
+Quarry Language（`.qr`）のファイル全体の例です。
+
+```quarry
 fn wheel(radius: Float, width: Float = mm(10)) -> Mesh {
     cylinder(radius, width).rotate_z(deg(90))
 }
@@ -28,7 +30,9 @@ fn main(gap: Float = mm(60)) -> [Mesh] {
 
 改行は文を区切りません。次の関数は 2 行にわたって引き算を行い、その結果の符号を反転して返します。`adjustment;` のセミコロンが、引き算と次の行の負号を区切ります。
 
-```rust
+次は Quarry Language（`.qr`）の関数の抜粋です。単独で実行するには `main` も必要です。
+
+```quarry
 fn offset(x: Float, adjustment: Float) -> Float {
     let value: Float = x
         - adjustment;
@@ -60,7 +64,9 @@ fn offset(x: Float, adjustment: Float) -> Float {
 
 配列は `[Float]`、`[Vec2]`、`[Vec3]`、`[Mesh]`、`[Curve]`、`[Reference]` が使えます。例えば `[0, 1, 2]` は `[Float]` です。添字アクセス、繰り返し、クロージャ、ユーザー定義型、モジュールはサポートしていません。
 
-識別子は英字または `_` で始め、以降には数字も使えます。英数字は ASCII で、大文字と小文字を区別します。`//` から行末まではコメントです。
+識別子は英字または `_` で始め、以降には数字も使えます。英数字は ASCII で、大文字と小文字を区別します。`fn`、`let`、`if`、`else`、`struct`、`enum`、`import` は予約語で、関数名や変数名に使えません。`//` から行末まではコメントです。
+
+数値リテラルは 10 進数で書きます。小数点の前後には数字が必要です。`.5` は `0.5`、`1.` は `1.0`、`1e-3` は `0.001` と書きます。負号は単項演算子です。[CLI の `--values`](cli.md#複数案を比較する) では指数表記や符号付きの値も受け取ります。
 
 ## 演算と単位
 
@@ -72,4 +78,4 @@ fn offset(x: Float, adjustment: Float) -> Float {
 
 ## 診断
 
-`.build/release/quarry check examples/scout.qr` で、呼び出していない関数も含めて静的に検査できます。診断の行・列は 1 始まりで、列は UTF-8 のバイト位置です。外部ファイルの有無、選択範囲とメッシュの対応、曲線の投影などは実際に評価する `render`、`view`、`look` で確認します。
+`.build/release/quarry check examples/scout.qr` で、呼び出していない関数も含めて静的に検査できます。診断の行・列は 1 始まりで、列は UTF-8 のバイト位置です。外部ファイルの有無、選択範囲とメッシュの対応、曲線の投影などは実際に評価する `render`、`view`、`look` で確認します。処理量や入れ子の上限は[評価の制限](development/evaluation.md#評価の制限)を参照してください。
