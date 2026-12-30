@@ -66,8 +66,8 @@ import QuarryKit
   func markEnd(_ endMM: SIMD3<Float>, at index: Int) {
     let (x, y) = origin(index)
     text(
-      String(format: "先端 Z  %.2f mm", endMM.z), x: x + tile - 52, baseline: y + 40,
-      size: 18, color: muted, limit: 210, right: true)
+      String(format: "Tip world Z  %.2f mm", endMM.z), x: x + tile - 52, baseline: y + 40,
+      size: 17, color: muted, limit: 210, right: true)
   }
 
   private func origin(_ index: Int) -> (CGFloat, CGFloat) {
@@ -110,9 +110,9 @@ import QuarryKit
       view.label, x: panel.minX, baseline: baseline, size: 20, color: ink,
       limit: end == nil ? tile : 194, bold: true)
     if let end {
-      let caption = String(format: "先端  (%.2f, %.2f) px", end.x, end.y)
+      let caption = String(format: "Tip in source  (%.2f, %.2f) px", end.x, end.y)
       text(
-        caption, x: panel.maxX, baseline: baseline, size: 18, color: muted, limit: 310, right: true)
+        caption, x: panel.maxX, baseline: baseline, size: 17, color: muted, limit: 310, right: true)
     }
   }
 
@@ -123,7 +123,7 @@ import QuarryKit
       context.fill(rect)
       let mid = height - rect.midY
       text(
-        "評価エラー", x: rect.minX + 18, baseline: mid - 6, size: 22,
+        "Evaluation error", x: rect.minX + 18, baseline: mid - 6, size: 22,
         color: ink, limit: tile - 36, bold: true)
       text(error, x: rect.minX + 18, baseline: mid + 28, size: 17, color: muted, limit: tile - 36)
     }

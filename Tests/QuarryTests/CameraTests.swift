@@ -60,7 +60,8 @@ final class CameraTests: XCTestCase {
     let body = Bounds(minimum: [-0.7, 0, -0.2], maximum: [0.7, 1.54, 0.2])
     let matrix = camera.viewProjection(aspect: 1, bounds: body)
     let center = matrix * SIMD4<Float>(0, 1.415, 0, 1)
-    let top = matrix * SIMD4<Float>(0, 1.544, 0.1, 1)
+    // The face crop reaches 1.415 + 0.258 / 2 = 1.544 m at the top.
+    let top = matrix * SIMD4<Float>(0, 1.415 + 0.258 / 2, 0.1, 1)
     XCTAssertEqual(center.y, 0, accuracy: 1e-5)
     XCTAssertEqual(top.y, 1, accuracy: 1e-5)
 
@@ -69,6 +70,19 @@ final class CameraTests: XCTestCase {
     XCTAssertTrue((0...1).contains(close.z))
     for bad in ["0,1,2", "0,,0,10", "0,1,2,0", "NaN,0,0,100", "0,0,0,inf"] {
       XCTAssertThrowsError(try DetailFrame(bad))
+    }
+  }
+
+  func testDetailFrameLimitsAreInMillimeters() {
+    XCTAssertNoThrow(try DetailFrame("-1e10,0,1e10,0.001"))
+    XCTAssertNoThrow(try DetailFrame("0,0,0,1e10"))
+    for (input, reason) in [
+      ("NaN,0,0,10", "finite"), ("0,0,-1.1e10,10", "±1e10"),
+      ("0,0,0,0.0009", "0.001...1e10"), ("0,0,0,1.1e10", "0.001...1e10"),
+    ] {
+      XCTAssertThrowsError(try DetailFrame(input)) { error in
+        XCTAssertTrue(String(describing: error).contains(reason), input)
+      }
     }
   }
 

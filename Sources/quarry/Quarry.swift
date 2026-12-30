@@ -9,7 +9,7 @@ enum Quarry {
       quarry view FILE.{qr,glb} [--reference NAME] [--opacity 0...1] [--contour] [--frame-mm X,Y,Z,HEIGHT]
       quarry check FILE.{qr,glb}
       quarry sessions
-      quarry variants [FILE.qr] --param NAME --values V1,V2,... [--reference NAME,... | --camera ANGLE,...] [--opacity 0...1] [--contour] [--frame-mm X,Y,Z,HEIGHT] [--grid on|off] [--width N] [--height N] [--output DIR] [--standalone]
+      quarry variants [FILE.qr] --param NAME --values V1,V2,... [--reference NAME,...] [--camera ANGLE,...] [--opacity 0...1] [--contour] [--frame-mm X,Y,Z,HEIGHT] [--grid on|off] [--width N] [--height N] [--output DIR] [--standalone]
       quarry look [FILE.{qr,glb}] [--reference NAME] [--opacity 0...1] [--contour] [--frame-mm X,Y,Z,HEIGHT] [--camera current|front|right|top] [--grid on|off] [--width N] [--height N] [--output FILE.png]
       quarry render FILE.{qr,glb} --output FILE.png [--reference NAME] [--opacity 0...1] [--contour] [--frame-mm X,Y,Z,HEIGHT] [--camera current|front|right|top] [--grid on|off] [--width N] [--height N]
     """

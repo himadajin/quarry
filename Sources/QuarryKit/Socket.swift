@@ -4,7 +4,8 @@ import Foundation
 // One bounded, newline-terminated JSON request and reply per connection.
 enum Socket {
   struct Inactive: Error, CustomStringConvertible {
-    let description = "No active session for this file. Start 'quarry view FILE.qr' first."
+    let description =
+      "No active session for this file. Start 'quarry view FILE' and check 'quarry sessions'."
   }
 
   static func failure(_ operation: String) -> Diagnostic {

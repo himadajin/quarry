@@ -3,7 +3,8 @@ import Foundation
 import simd
 
 // Static glTF 2.0 preview. Resolve the scene before flattening into the renderer's
-// buffers. A part retains the original node and material for import verification.
+// buffers. Each part covers a primitive and carries display labels for selection.
+// Multiple nodes can share a label. Node identity and hierarchy are not retained.
 struct GLB {
   struct Part {
     let name: String

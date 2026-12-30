@@ -54,6 +54,8 @@ public final class Model: Sendable {
     return SIMD3(p.0, p.1, p.2)
   }
 
+  /// True for a GLB or a .qr evaluation that loaded a mesh. The viewer uses
+  /// this to open on the front when no reference or detail frame takes priority.
   public var imported: Bool { geometry.imported }
   public func sharesGeometry(with other: Model) -> Bool { geometry === other.geometry }
 

@@ -114,7 +114,9 @@ extension CaptureScene {
         let mesh = try DrawMesh(model: model, device: renderer.device)
         for (angle, view) in views.enumerated() {
           let name = String(format: "%02d-%02d.png", index + 1, angle + 1)
-          let tip = view.overlay.flatMap { plate in model.strandEnd.map(plate.reference.project) }
+          let tip = view.overlay.flatMap { overlay in
+            model.strandEnd.map(overlay.reference.project)
+          }
           if pending == limit {
             try await writes.next()
             pending -= 1
