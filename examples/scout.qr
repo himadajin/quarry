@@ -7,6 +7,7 @@ fn disk(radius: Float, depth: Float) -> Mesh {
     cylinder(mm(radius), mm(depth)).rotate_x(deg(90))
 }
 
+// eyeGap is the distance from the face center to one eye in mm. at() converts it.
 fn main(eyeGap: Float = 12, tilt: Float = deg(-12)) -> [Mesh] {
     let shell: Color = Color(1.0, 0.62, 0.19);
     let ivory: Color = Color(0.92, 0.93, 0.89);

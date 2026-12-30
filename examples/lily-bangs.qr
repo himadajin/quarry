@@ -1,4 +1,4 @@
-// Lily · full fringe. The front design uses pixels in the original 1086 x 1448 plate.
+// Lily · full fringe. The front design uses pixels in the original 1086 x 1448 image.
 // Negative X is the left of the front image. Positive depth moves toward the camera.
 fn front() -> Reference {
     orthographic_height(image("../local/lily-references/image-front.png"),
@@ -18,9 +18,12 @@ fn references() -> [Reference] {
     ]
 }
 
-fn shell() -> Mesh {
-    capsule(radii: Vec3(mm(113), mm(127), mm(126)), span: mm(120))
-        .translate(Vec3(0, mm(1395), -mm(3)))
+fn hair_shell() -> Mesh {
+    // The upper cap starts at centerY + span / 2 = 1455 mm.
+    let centerY: Float = mm(1395);
+    let span: Float = mm(120);
+    capsule(radii: Vec3(mm(113), mm(127), mm(126)), span: span)
+        .translate(Vec3(0, centerY, -mm(3)))
 }
 
 // The broad lower leaf curves back towards the bridge of the nose.
@@ -30,10 +33,10 @@ fn center(dome: Mesh, tipDepth: Float) -> Mesh {
         Vec2(543, 205), Vec2(542, 225), Vec2(541, 238), Vec2(541, 249),
     ];
     // Distribute a tip edit across the last bend, keeping the upper lock fixed.
-    let bend: Float = tipDepth + mm(20);
+    let tipDelta: Float = tipDepth - (-mm(20));
     let path: Curve = front().project_curve(dome, points, [
         -mm(4), -mm(1), -mm(4), -mm(4), -mm(4),
-        -mm(7) + bend * 0.18, -mm(12) + bend * 0.53, tipDepth,
+        -mm(7) + tipDelta * 0.18, -mm(12) + tipDelta * 0.53, tipDepth,
     ]);
     path.strand(
         widths:      [0, mm(28), mm(55), mm(65), mm(63), mm(49), mm(26), 0],
@@ -55,11 +58,11 @@ fn flick(dome: Mesh) -> Mesh {
 
 // The top lock crosses the center and opens into a separate, fine tip.
 fn sweep(dome: Mesh, lift: Float) -> Mesh {
-    let bend: Float = lift + mm(3);
+    let liftDelta: Float = lift - (-mm(3));
     let path: Curve = front().project_curve(dome,
         [Vec2(543, 125), Vec2(541, 138), Vec2(539, 156), Vec2(536, 182),
          Vec2(532, 208), Vec2(524, 230)],
-        [mm(5), mm(7), mm(5), mm(5), mm(5) + bend * 0.42, lift]);
+        [mm(5), mm(7), mm(5), mm(5), mm(5) + liftDelta * 0.42, lift]);
     path.strand(
         widths:      [0, mm(17), mm(30), mm(32), mm(19), 0],
         thicknesses: [0, mm(6),  mm(8),  mm(7),  mm(4),  0],
@@ -68,18 +71,18 @@ fn sweep(dome: Mesh, lift: Float) -> Mesh {
 
 // A slim ridge over the part, free of the lower lock near the eye.
 fn wisp(dome: Mesh, lift: Float) -> Mesh {
-    let bend: Float = lift + mm(3);
+    let liftDelta: Float = lift - (-mm(3));
     let path: Curve = front().project_curve(dome,
         [Vec2(543, 128), Vec2(545, 148), Vec2(546, 170), Vec2(543, 196),
          Vec2(535, 217), Vec2(522, 234)],
-        [mm(4), mm(9), mm(10), mm(10), mm(8) + bend * 0.48, lift + mm(4)]);
+        [mm(4), mm(9), mm(10), mm(10), mm(8) + liftDelta * 0.48, lift + mm(4)]);
     path.strand(
         widths:      [0, mm(4), mm(4.5), mm(4.5), mm(3), 0],
         thicknesses: [0, mm(2), mm(2.8), mm(3),   mm(2), 0],
         twist: deg(20))
 }
 
-fn leftWing(dome: Mesh) -> Mesh {
+fn imageLeftWing(dome: Mesh) -> Mesh {
     let path: Curve = front().project_curve(dome,
         [Vec2(544, 117), Vec2(538, 124), Vec2(525, 132), Vec2(511, 153), Vec2(498, 180),
          Vec2(491, 210), Vec2(485, 242)],
@@ -90,7 +93,7 @@ fn leftWing(dome: Mesh) -> Mesh {
         twist: deg(8))
 }
 
-fn leftBrow(dome: Mesh, openingPX: Float) -> Mesh {
+fn imageLeftBrow(dome: Mesh, openingPX: Float) -> Mesh {
     let path: Curve = front().project_curve(dome,
         [Vec2(541, 128), Vec2(528, 146), Vec2(515, 171),
          Vec2(507 - openingPX, 200), Vec2(504 - openingPX, 222), Vec2(504 - openingPX, 235)],
@@ -101,7 +104,7 @@ fn leftBrow(dome: Mesh, openingPX: Float) -> Mesh {
         twist: deg(3))
 }
 
-fn rightWing(dome: Mesh) -> Mesh {
+fn imageRightWing(dome: Mesh) -> Mesh {
     let path: Curve = front().project_curve(dome,
         [Vec2(543, 117), Vec2(549, 124), Vec2(563, 133), Vec2(578, 155), Vec2(589, 180),
          Vec2(598, 211), Vec2(601, 242)],
@@ -112,7 +115,7 @@ fn rightWing(dome: Mesh) -> Mesh {
         twist: deg(-8))
 }
 
-fn rightBrow(dome: Mesh, openingPX: Float) -> Mesh {
+fn imageRightBrow(dome: Mesh, openingPX: Float) -> Mesh {
     let path: Curve = front().project_curve(dome,
         [Vec2(546, 127), Vec2(559, 144), Vec2(570, 164),
          Vec2(581 + openingPX, 192), Vec2(586 + openingPX, 215), Vec2(590 + openingPX, 235)],
@@ -143,13 +146,14 @@ fn temple(dome: Mesh, side: Float) -> Mesh {
 
 // The shorter layer follows the cheekbone just inside each temple.
 fn curl(dome: Mesh, side: Float, tuck: Float) -> Mesh {
+    let tuckDelta: Float = tuck - (-mm(25));
     let points: [Vec2] = [
         sidePoint(side, 9, 124), sidePoint(side, 32, 136), sidePoint(side, 51, 161),
         sidePoint(side, 60, 194), sidePoint(side, 64, 224), sidePoint(side, 63, 245),
         sidePoint(side, 56, 262), sidePoint(side, 42, 275),
     ];
     let path: Curve = front().project_curve(dome, points,
-        [-mm(5), -mm(1), -mm(3), -mm(10), -mm(16), -mm(20), -mm(24) + (tuck + mm(25)) * 0.5, tuck]);
+        [-mm(5), -mm(1), -mm(3), -mm(10), -mm(16), -mm(20), -mm(24) + tuckDelta * 0.5, tuck]);
     path.strand(
         widths:      [0, mm(24), mm(30), mm(32), mm(29), mm(21), mm(12), 0],
         thicknesses: [0, mm(8),  mm(10), mm(11), mm(9),  mm(7),  mm(5),  0],
@@ -158,7 +162,7 @@ fn curl(dome: Mesh, side: Float, tuck: Float) -> Mesh {
 
 // The part turns away from the front camera at the crown. Use 3D points
 // here to bridge the long side hair across the silhouette of the dome.
-fn part(side: Float) -> Mesh {
+fn parting(side: Float) -> Mesh {
     let crest: Curve = curve([
         Vec3(-mm(8) * side, mm(1569), mm(42)),
         Vec3(mm(4)  * side, mm(1573.6), mm(42)),
@@ -179,7 +183,7 @@ fn part(side: Float) -> Mesh {
 // Keep turn at zero for reference alignment. It rotates the whole assembly.
 fn main(tipDepth: Float = -mm(20), lift: Float = -mm(3),
         openingPX: Float = 0, tuck: Float = -mm(25), turn: Float = 0) -> [Mesh] {
-    let dome: Mesh = shell();
+    let dome: Mesh = hair_shell();
     let silver: Color = Color(0.86, 0.84, 0.85);
     let pearl: Color = Color(0.90, 0.88, 0.88);
     let shade: Color = Color(0.83, 0.81, 0.84);
@@ -189,12 +193,12 @@ fn main(tipDepth: Float = -mm(20), lift: Float = -mm(3),
         temple(dome,  1).paint(silver).rotate_y(turn),
         curl(dome, -1, tuck).paint(pearl).rotate_y(turn),
         curl(dome,  1, tuck).paint(pearl).rotate_y(turn),
-        part(-1).paint(silver).rotate_y(turn),
-        part( 1).paint(silver).rotate_y(turn),
-        leftWing(dome).paint(silver).rotate_y(turn),
-        rightWing(dome).paint(silver).rotate_y(turn),
-        leftBrow(dome, openingPX).paint(pearl).rotate_y(turn),
-        rightBrow(dome, openingPX).paint(pearl).rotate_y(turn),
+        parting(-1).paint(silver).rotate_y(turn),
+        parting( 1).paint(silver).rotate_y(turn),
+        imageLeftWing(dome).paint(silver).rotate_y(turn),
+        imageRightWing(dome).paint(silver).rotate_y(turn),
+        imageLeftBrow(dome, openingPX).paint(pearl).rotate_y(turn),
+        imageRightBrow(dome, openingPX).paint(pearl).rotate_y(turn),
         flick(dome).paint(shade).rotate_y(turn),
         center(dome, tipDepth).paint(silver).rotate_y(turn),
         sweep(dome, lift).paint(pearl).rotate_y(turn),

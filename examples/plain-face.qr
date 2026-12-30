@@ -1,9 +1,9 @@
 // Measurements are in the evaluated plain-base pose, Y up and +Z forward.
 // Select each side on the same rest mesh, then combine the two soft masks.
 fn pair(base: Mesh, x: Float, y: Float, z: Float, radii: Vec3) -> Selection {
-    let left: Selection = base.select_ellipsoid(Vec3(x, y, z), radii, core: 0.18);
-    let right: Selection = base.select_ellipsoid(Vec3(-x, y, z), radii, core: 0.18);
-    left | right
+    let characterLeft: Selection = base.select_ellipsoid(Vec3(x, y, z), radii, core: 0.18);
+    let characterRight: Selection = base.select_ellipsoid(Vec3(-x, y, z), radii, core: 0.18);
+    characterLeft | characterRight
 }
 
 fn main(cheek: Float = mm(2.5), jaw: Float = 0.92, chin: Float = mm(1.5),
